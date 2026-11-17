@@ -22,6 +22,7 @@ const P = {
   bell: '<path d="M4 10v4h3l6 4V6l-6 4z"/><path d="M16.5 9.5a3.5 3.5 0 010 5M19 7a7 7 0 010 10"/>',
   link: '<path d="M10 14a4 4 0 005.66 0l3-3a4 4 0 00-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 00-5.66 0l-3 3a4 4 0 005.66 5.66l1-1"/>',
   pause: '<path d="M9 6v12M15 6v12"/>',
+  play: '<path d="M8.5 6v12l9-6z"/>',
   tag: '<path d="M3.5 12.5V4.5a1 1 0 011-1h8l8 8.5-8.5 8.5z"/><circle cx="8" cy="8" r="1.6"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   up: '<path d="M7 14l5-5 5 5"/>',

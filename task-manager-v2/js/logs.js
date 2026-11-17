@@ -3,6 +3,7 @@ import * as S from './store.js';
 import { st, liveTasks, taskById } from './state.js';
 import { $, esc, ic, stIcon, openDlg, dlg } from './util.js';
 import { renderMd } from './md.js';
+import { lgNsHtml, refreshLgNs, resetLgNs } from './ns.js';
 
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const kstTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -125,7 +126,7 @@ function suggestHtml() {
     + list.map(({ t, where }) => `<button type="button" class="sug" data-act="lg-link" data-id="${t.id}">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}${where ? `<small>${where}</small>` : ''}</span><span class="sub">${t.id}</span></button>`).join('')
     + (all.length > list.length ? `<p class="hint">${all.length}건 중 10건만 표시. 단어를 더 넣어 좁혀 보세요.</p>` : '');
 }
-export const refreshLinked = () => { const a = $('#lgLinked'); if (a) a.innerHTML = linkedChipsHtml(); const b = $('#lgSug'); if (b) b.innerHTML = suggestHtml(); refreshDateNote(); };
+export const refreshLinked = () => { const a = $('#lgLinked'); if (a) a.innerHTML = linkedChipsHtml(); const b = $('#lgSug'); if (b) b.innerHTML = suggestHtml(); refreshDateNote(); refreshLgNs(composer.taskIds); };
 export const refreshSuggest = () => { const b = $('#lgSug'); if (b) b.innerHTML = suggestHtml(); };
 
 // 작업일이 연결된 Task 중 어느 것의 마감보다 늦으면 안내
@@ -165,11 +166,13 @@ export function openComposer(target, editId = null) {
     ${mdBarHtml()}
     <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, - 글머리, - [ ] 체크)">${l ? esc(l.body) : ''}</textarea>
     <div class="md mdprev" id="lgPrev" hidden></div>
+    ${lgNsHtml()}
     ${l ? `<p class="hint">${esc(stampText(l))}</p>` : ''}
     <p class="hint">이력은 암호화되지 않습니다. 계정·고객사 네트워크 상세 같은 민감 정보는 넣지 마세요. <span class="cnt2" id="lgCount">0자</span></p>
     <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : '추가'}</button></div>
   </form>`);
   setKind(composer.kind); refreshCount();
+  resetLgNs(); refreshLgNs(composer.taskIds);
   const ta = $('#lgBody');
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);

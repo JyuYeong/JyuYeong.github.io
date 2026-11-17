@@ -38,16 +38,17 @@ function addMs(t, names) {
 const find = (t, mid) => msOf(t).find(m => m.id === mid);
 
 // ---------- 목록 카드 ----------
-export function msCardHtml(t, now) {
+// extra: 같은 줄 오른쪽에 붙일 조각(V7.7 다음 스텝). 폭이 모자라면 아래 줄로 내려간다
+export function msCardHtml(t, now, extra = '') {
   const ms = msOf(t);
-  if (!ms.length) return '';
+  if (!ms.length) return extra ? `<div class="msline">${extra}</div>` : '';
   const i = msCurIndex(t), done = ms.filter(m => m.done).length;
   const fin = S.isFin(t);
   const dots = ms.length <= 12 ? `<span class="msdots" aria-hidden="true">${ms.map((m, k) => `<i class="${m.done ? 'd' : k === i ? 'c' : ''}"></i>`).join('')}</span>` : `<span class="msfrac">${done}/${ms.length}</span>`;
   let text;
   if (i >= 0) text = `<span class="msn">${esc(ms[i].name)}</span>${fin ? '' : `<span class="msd">${stayText(t, i, now.date)}</span>`}`;
   else text = fin ? '<span class="msd">모든 단계 완료</span>' : '<span class="msn nx">다음 단계 미정</span>';
-  return `<div class="msline${fin ? ' fin' : ''}" title="마일스톤 ${done}/${ms.length}${i >= 0 ? ` · 지금: ${esc(ms[i].name)}` : ''}">${dots}${text}</div>`;
+  return `<div class="msline${fin ? ' fin' : ''}"><span class="msmain" title="마일스톤 ${done}/${ms.length}${i >= 0 ? ` · 지금: ${esc(ms[i].name)}` : ''}">${dots}${text}</span>${extra}</div>`;
 }
 
 // ---------- 상세 ----------

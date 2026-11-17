@@ -6,6 +6,7 @@ import { timelineHtml } from './logs.js';
 import { plainMd } from './md.js';
 import { renderPage, labelHeadHtml } from './views.js';
 import { msCardHtml, msPanelHtml } from './ms.js';
+import { nsChipHtml, nsPanelHtml, nsOf, hasNs, nsResetEdit } from './ns.js';
 import { remainingCount } from './today.js';
 
 const doc = () => st.doc;
@@ -42,9 +43,10 @@ function matches(t, now) {
     if (!q.topics.some(id => (id === 'none' ? !tps.length : tps.includes(id)))) return false;
   }
   if (q.text) {
-    const hay = [t.title, t.memo, t.id, ...S.taskTopics(doc(), t).map(g => g.name), ...S.taskLabels(doc(), t).map(l => l.name), ...S.logsOfTask(st.logs, t.id).map(l => plainMd(l.body)), ...(t.milestones || []).map(m => m.name)].join(' ').toLowerCase();
+    const hay = [t.title, t.memo, t.id, ...S.taskTopics(doc(), t).map(g => g.name), ...S.taskLabels(doc(), t).map(l => l.name), ...S.logsOfTask(st.logs, t.id).map(l => plainMd(l.body)), ...(t.milestones || []).map(m => m.name), nsOf(t)?.text || ''].join(' ').toLowerCase();
     if (!hay.includes(q.text.toLowerCase())) return false;
   }
+  if (q.nextStep && (!hasNs(t) || S.isFin(t))) return false;
   if (q.due !== 'any') {
     if (q.due === 'none') return !t.due_date;
     if (!t.due_date) return false;
@@ -104,11 +106,12 @@ function groupsOf(t, now) {
 export function filterActiveCount() {
   const q = st.q;
   return (q.text ? 1 : 0) + (q.statuses.length ? 1 : 0) + (q.urgencies.length ? 1 : 0) + (q.labels.length ? 1 : 0) + (q.topics.length ? 1 : 0)
-    + (q.due !== 'any' ? 1 : 0) + (q.group !== 'none' ? 1 : 0) + (q.sort !== 'due' || q.dir !== 'asc' ? 1 : 0) + (!q.hideDone && !q.statuses.length ? 1 : 0);
+    + (q.due !== 'any' ? 1 : 0) + (q.group !== 'none' ? 1 : 0) + (q.sort !== 'due' || q.dir !== 'asc' ? 1 : 0) + (!q.hideDone && !q.statuses.length ? 1 : 0) + (q.nextStep ? 1 : 0);
 }
 
 // ---------- 저장 + 다시 그리기 ----------
 export function touch(t) {
+  if (S.isFin(t) && t.next_step) t.next_step = null; // V7.7: 완료·취소되면 다음 스텝은 자동으로 내린다
   t.updated_at = new Date().toISOString();
   persist();
   renderList();
@@ -233,7 +236,7 @@ function cardHtml(t, now) {
     <div class="body">
       <div class="row1"><div class="title">${esc(t.title)}</div><button class="idbtn" data-act="copy-id" data-id="${t.id}" aria-label="Task ID ${t.id} 복사">${t.id}</button></div>
       <div class="meta">${labelTags(t)}${topicTags(t)}<span class="badge u-${t.urgency}">${URG_LABEL[t.urgency]}</span>${reviewBadge(t, now.date)}${depBadges(t)}</div>
-      ${msCardHtml(t, now)}
+      ${msCardHtml(t, now, nsChipHtml(t))}
       ${datesHtml(t, now)}
       ${dayStripHtml(t, now)}
       ${t.memo ? `<div class="memo" title="${esc(t.memo)}"><span class="mt">${esc(t.memo)}</span></div>` : ''}
@@ -385,6 +388,7 @@ function panelHtml(t) {
     </section>
 
     <section class="psec" id="msSec">${msPanelHtml(t)}</section>
+    ${S.isFin(t) ? '' : `<section class="psec nssec" id="nsSec">${nsPanelHtml(t)}</section>`}
 
     <section class="psec">
       <div class="shrow"><button type="button" class="sh" data-act="toggle-cal" aria-expanded="${st.ui.calOpen && !!t.day_check}"${t.day_check ? '' : ' disabled'}>${ic('chev')}날짜별 체크</button>
@@ -420,6 +424,7 @@ export function growArea(el) { if (!el) return; el.style.height = 'auto'; el.sty
 export function renderPanel(focusSel) {
   const t = selTask();
   if (!t) st.ui.selectedId = null;
+  nsResetEdit(t?.id);
   const pb = $('#panel .pb');
   const scroll = pb && t && pb.dataset.id === t.id ? pb.scrollTop : 0;
   $('#panel').innerHTML = panelHtml(t);

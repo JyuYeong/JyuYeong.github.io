@@ -7,6 +7,7 @@ import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, DEFAULT_T
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml } from './render.js';
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog } from './logs.js';
+import { applyLgNs } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, TK_STATE } from './dialogs.js';
@@ -303,6 +304,7 @@ document.addEventListener('click', async e => {
     case 'q-dir': st.q.dir = el.dataset.v; refreshFilter(); break;
     case 'q-group': st.q.group = el.dataset.v; refreshFilter(); break;
     case 'q-hide': st.q.hideDone = !st.q.hideDone; refreshFilter(); break;
+    case 'q-ns': st.q.nextStep = !st.q.nextStep; refreshFilter(); break;
     case 'q-reset': st.q = { ...DEFAULT_Q }; st.ui.filter = 'all'; refreshFilter(); break;
     case 'toggle-views': st.ui.viewsOpen = !st.ui.viewsOpen; savePrefs(); renderSide(); break;
     case 'apply-view': {
@@ -508,13 +510,17 @@ function saveLog(f) {
   // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("발생"은 상태를 바꾸지 않음)
   const moved = kind === 'work' ? ids.map(taskById).filter(t => t.status === 'todo') : [];
   moved.forEach(t => { t.status = 'in_progress'; t.completed_at = null; t.updated_at = now(); });
-  if (moved.length) persist();
+  // V7.7 다음 스텝 (연결 Task가 하나일 때만 입력칸이 보인다)
+  const nsT = applyLgNs();
+  if (nsT) nsT.updated_at = now();
+  if (moved.length || nsT) persist();
   persistLogs();
   dlg.close();
   renderList(); renderPanel();
   const lid = l.id;
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
-  toast(moved.length ? `저장했습니다 · ${moved.length > 1 ? `Task ${moved.length}건을` : '상태를'} “진행 중”으로 바꿨습니다` : (n > 1 ? `${n}곳에 연결해 저장했습니다` : '저장했습니다'));
+  const nsMsg = nsT ? (nsT.next_step ? ' · 다음 스텝 갱신' : ' · 다음 스텝 내림') : '';
+  toast((moved.length ? `저장했습니다 · ${moved.length > 1 ? `Task ${moved.length}건을` : '상태를'} “진행 중”으로 바꿨습니다` : (n > 1 ? `${n}곳에 연결해 저장했습니다` : '저장했습니다')) + nsMsg);
 }
 const LINK_KEY = { task: 'taskIds', label: 'labelIds', topic: 'topicIds' };
 // 라벨 보기·주제 보기의 이력 모아 보기에서: 수정·삭제

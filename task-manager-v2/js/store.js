@@ -177,6 +177,7 @@ export function createTask(doc, fields = {}) {
     day_check: false, marked_days: [],
     milestones: [], // V5.6: [{ id, name, done: 'YYYY-MM-DD'|null, added, log_id }]
     due_history: [], // V5.8: 마감 변경 이력 [{ at, from, to }]
+    next_step: null, // V7.7: 다음 스텝 { text, set_at } | null (Task당 한 건)
     created_at: ts, updated_at: ts, completed_at: null, deleted_at: null,
     ...fields,
   };

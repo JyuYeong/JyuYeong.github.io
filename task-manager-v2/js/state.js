@@ -9,7 +9,7 @@ export const GROUP_LABEL = { none: '없음', label: '라벨', topic: '주제', u
 export const DUE_LABEL = { any: '전체', overdue: '지연', today: '오늘', week: '7일 이내', none: '마감일 없음' };
 export const DEFAULT_TIME = '09:00';
 
-export const DEFAULT_Q = { text: '', statuses: [], urgencies: [], labels: [], labelMode: 'any', topics: [], due: 'any', sort: 'due', dir: 'asc', group: 'none', hideDone: true };
+export const DEFAULT_Q = { text: '', statuses: [], urgencies: [], labels: [], labelMode: 'any', topics: [], due: 'any', sort: 'due', dir: 'asc', group: 'none', hideDone: true, nextStep: false };
 
 // filter: 사이드바에서 고른 라벨 ('all' | 'none' | 라벨 ID). 새로 열면 항상 'all'
 export const st = {
