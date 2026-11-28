@@ -15,6 +15,7 @@ export const DEFAULT_Q = { text: '', statuses: [], urgencies: [], labels: [], la
 export const st = {
   doc: null,
   logs: null, // 작업 이력 문서 { schema: 'tm2-logs', logs: [] }
+  slips: null, // V8 쪽지 문서 { schema: 'tm2-slips', slips: [] }
   ui: { filter: 'all', selectedId: null, viewsOpen: true, railOpen: false, activeOpen: true, showActive: true, propsOpen: true, calOpen: false, page: { kind: 'today', id: null }, detailMode: 'auto', panelW: 0, labelMode: 'group' },
   q: { ...DEFAULT_Q },
 };
@@ -51,6 +52,13 @@ export function persistLogs(now = false) {
   const run = async () => { await S.saveLogs(st.logs); afterSave.forEach(f => f()); };
   if (now) return run();
   logTimer = setTimeout(run, 250);
+}
+let slipTimer;
+export function persistSlips(now = false) {
+  clearTimeout(slipTimer);
+  const run = async () => { await S.saveSlips(st.slips); afterSave.forEach(f => f()); };
+  if (now) return run();
+  slipTimer = setTimeout(run, 250);
 }
 
 // ---------- 상세 보기 방식 ----------

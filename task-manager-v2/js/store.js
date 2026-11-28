@@ -6,6 +6,7 @@ const DB_NAME = 'task-manager-v2'; // v1('task-manager')과 같은 출처라 이
 const STORE = 'kv';
 const KEY = 'core';
 const LKEY = 'logs';
+const SKEY = 'slips'; // V8 쪽지
 const ID_CHARS = '23456789abcdefghjkmnpqrstuvwxyz';
 export const PALETTE = ['#4F7CAC', '#B5651D', '#5E8C61', '#8A5FB0', '#C2547A', '#3E8E8E', '#A38B2D', '#7A7F8C', '#D0743C', '#2F6FD6'];
 const URGENCY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -464,6 +465,72 @@ export function checkToTop(doc, c) {
 }
 export const carryDays = (c, today = todayKST()) => (c.day && c.day < today ? dayDiff(c.day, today) : 0);
 
+// ---------- 쪽지 (V8) ----------
+// 별도 문서 { schema: 'tm2-slips', slips: [] } (Drive에는 쪽지 날짜 기준 월별 파일)
+// 쪽지: { id: 'P-…', day(쓴 날, KST), body(마크다운), task_ids, label_ids, topic_ids, order(같은 날 수동 순서|null),
+//        filed_at(작업 이력으로 옮긴 시각|null), log_id, created_at, updated_at, deleted_at }
+// 쓸 때는 아무것도 붙이지 않고, 나중에 여러 장을 골라 Task·라벨·주제를 붙인다 (여러 개 가능)
+export const SLIP_SCHEMA = 'tm2-slips';
+export const emptySlips = () => ({ schema: SLIP_SCHEMA, version: VERSION, updated_at: nowIso(), slips: [] });
+export const liveSlips = sd => live(sd?.slips);
+export const slipById = (sd, id) => (id && sd ? sd.slips.find(p => p.id === id && !p.deleted_at) || null : null);
+const slipOrd = p => (Number.isFinite(p.order) ? p.order : null);
+// 같은 날 안의 순서: 둘 다 수동 순서가 있으면 그 순서, 아니면 생성 시각
+export function compareSlips(a, b) {
+  const x = slipOrd(a), y = slipOrd(b);
+  if (x !== null && y !== null && x !== y) return x - y;
+  return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
+}
+// 여러 날에 걸친 목록: 날짜 내림차순 → 그날 순서
+export const compareSlipsAcross = (a, b) => (a.day !== b.day ? (a.day < b.day ? 1 : -1) : compareSlips(a, b));
+export const slipsOn = (sd, day) => liveSlips(sd).filter(p => p.day === day).sort(compareSlips);
+export const slipDays = sd => [...new Set(liveSlips(sd).map(p => p.day))].sort();
+export const slipLinkCount = p => p.task_ids.length + p.label_ids.length + p.topic_ids.length;
+export const slipsOfTask = (sd, taskId) => liveSlips(sd).filter(p => p.task_ids.includes(taskId)).sort(compareSlipsAcross);
+export function createSlip(sd, { day = todayKST(), body = '', task_ids = [], label_ids = [], topic_ids = [] } = {}) {
+  const ts = nowIso();
+  const same = slipsOn(sd, day);
+  const manual = same.some(p => slipOrd(p) !== null);
+  const order = manual ? same.reduce((m, p) => Math.max(m, slipOrd(p) ?? -1), -1) + 1 : null;
+  const p = { id: uniqueId('P-', sd.slips), day, body: String(body || ''), task_ids: [...task_ids], label_ids: [...label_ids], topic_ids: [...topic_ids], order, filed_at: null, log_id: null, created_at: ts, updated_at: ts, deleted_at: null };
+  sd.slips.push(p);
+  return p;
+}
+// 그날 순서 다시 매기기: ids는 그날 쪽지 중 일부(한 묶음)의 새 순서. 그 쪽지들이 차지하던 자리에 새 순서대로 넣는다
+export function reorderSlips(sd, day, ids) {
+  const list = slipsOn(sd, day);
+  const set = new Set(ids);
+  const slots = list.map((p, i) => (set.has(p.id) ? i : -1)).filter(i => i >= 0);
+  const moved = ids.map(id => list.find(p => p.id === id)).filter(Boolean);
+  if (moved.length !== slots.length) return false;
+  slots.forEach((slot, k) => { list[slot] = moved[k]; });
+  const ts = nowIso();
+  list.forEach((p, n) => { if (p.order !== n) { p.order = n; p.updated_at = ts; } });
+  return true;
+}
+// 쪽지를 다른 날로 옮기면 그날 맨 뒤로 (수동 순서가 있는 날이면 순서도 붙인다)
+export function moveSlipDay(sd, p, day) {
+  if (p.day === day) return;
+  const same = slipsOn(sd, day);
+  const manual = same.some(x => slipOrd(x) !== null);
+  Object.assign(p, { day, order: manual ? same.reduce((m, x) => Math.max(m, slipOrd(x) ?? -1), -1) + 1 : null, updated_at: nowIso() });
+}
+export function normalizeSlips(sd) {
+  const d = { ...emptySlips(), ...sd };
+  if (!Array.isArray(d.slips)) d.slips = [];
+  const cut = new Date(Date.now() - PURGE_DAYS * 86400000).toISOString();
+  const arr = x => (Array.isArray(x) ? x : []);
+  d.slips = d.slips.filter(p => p && p.day && (!p.deleted_at || p.deleted_at > cut))
+    .map(p => { // 키 순서를 바꾸지 않는다 (동기화가 내용 해시로 변경을 판단하므로)
+      const q = { ...p };
+      for (const k of ['task_ids', 'label_ids', 'topic_ids']) q[k] = arr(q[k]);
+      if (typeof q.body !== 'string') q.body = String(q.body ?? '');
+      for (const k of ['order', 'filed_at', 'log_id']) if (!(k in q)) q[k] = null;
+      return q;
+    });
+  return d;
+}
+
 // ---------- 문서 정리 ----------
 const CORE_LISTS = ['labels', 'topics', 'tasks', 'views', 'ticker', 'settings', 'checks'];
 // 빠진 필드를 채우고, 30일 지난 삭제 항목을 실제로 지운다
@@ -527,12 +594,26 @@ export async function saveLogs(ld) {
   catch { storageOk = false; }
   return storageOk;
 }
+let memSlips = null;
+export async function loadSlips() {
+  let sd = null;
+  try { const d = await tx('readonly', s => s.get(SKEY)); if (d && d.schema === SLIP_SCHEMA) sd = normalizeSlips(d); }
+  catch { storageOk = false; }
+  return sd || memSlips || emptySlips();
+}
+export async function saveSlips(sd) {
+  sd.updated_at = nowIso();
+  memSlips = sd;
+  try { await tx('readwrite', s => s.put(JSON.parse(JSON.stringify(sd)), SKEY)); storageOk = true; }
+  catch { storageOk = false; }
+  return storageOk;
+}
 // 보안 영역용 일반 저장 (키: vault-meta, vault, vault-device)
 export async function kvGet(key) { try { return (await tx('readonly', s => s.get(key))) ?? null; } catch { storageOk = false; return null; } }
 export async function kvPut(key, value) { try { await tx('readwrite', s => s.put(JSON.parse(JSON.stringify(value)), key)); return true; } catch { storageOk = false; return false; } }
 export async function kvDel(key) { try { await tx('readwrite', s => s.delete(key)); } catch { /* 무시 */ } }
 export async function clearAll() {
-  mem = null; memLogs = null;
-  try { await tx('readwrite', s => { for (const k of [LKEY, 'vault-meta', 'vault', 'vault-device']) s.delete(k); return s.delete(KEY); }); } catch { /* 무시 */ }
+  mem = null; memLogs = null; memSlips = null;
+  try { await tx('readwrite', s => { for (const k of [LKEY, SKEY, 'vault-meta', 'vault', 'vault-device']) s.delete(k); return s.delete(KEY); }); } catch { /* 무시 */ }
 }
 export { stamp, live };

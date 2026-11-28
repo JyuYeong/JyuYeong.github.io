@@ -39,6 +39,9 @@ const P = {
   grip: '<circle cx="9" cy="6.5" r="1.3"/><circle cx="15" cy="6.5" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="17.5" r="1.3"/><circle cx="15" cy="17.5" r="1.3"/>',
   top: '<path d="M6 5h12M12 20V9.5M7.5 13.5L12 9l4.5 4.5"/>',
   note: '<path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6M9 18h3"/>',
+  slip: '<path d="M5 4.5h14v11l-4.5 4.5H5z"/><path d="M19 15.5h-4.5V20"/><path d="M8.5 9h7M8.5 12.5h4"/>',
+  search: '<circle cx="11" cy="11" r="6.2"/><path d="M20 20l-4.6-4.6"/>',
+  back: '<path d="M9.5 14.5L4.5 9.5l5-5"/><path d="M4.5 9.5H14a5.5 5.5 0 010 11h-3"/>',
 };
 export const ic = (name, style = '', cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"${style ? ` style="${style}"` : ''}>${P[name]}</svg>`;
 

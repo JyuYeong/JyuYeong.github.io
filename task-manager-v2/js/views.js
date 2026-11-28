@@ -7,6 +7,7 @@ import { renderMd } from './md.js';
 import { dayLabel, scopeBtns } from './logs.js';
 import { vaultPageHtml, vaultLabelSection } from './vaultui.js';
 import { renderToday } from './today.js';
+import { renderSlips, leaveSlipsPage } from './slips.js';
 import { reviewBadge } from './render.js';
 
 const doc = () => st.doc;
@@ -167,8 +168,10 @@ export function renderPage() {
   $('.bar').hidden = !isList;
   $('#page').hidden = isList;
   document.querySelector('.app').dataset.page = p.kind;
+  if (p.kind !== 'slips') leaveSlipsPage();
   if (isList) return;
   if (p.kind === 'today') { renderToday($('#page')); return; }
+  if (p.kind === 'slips') { renderSlips($('#page')); return; }
   const html = p.kind === 'dash' ? dashHtml() : p.kind === 'label' ? labelHtml(p.id) : p.kind === 'vault' ? vaultPageHtml() : topicHtml(p.id);
   const el = $('#page');
   const keep = el.dataset.key === p.kind + (p.id || '') ? el.scrollTop : 0;

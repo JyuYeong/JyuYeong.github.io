@@ -266,7 +266,7 @@ function pinDlgBody(msg = '') {
     <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary"${pinDlgBusy ? ' disabled' : ''}>${pinDlgBusy ? '확인 중…' : '열기'}</button></div>${bioBtn('v-bio-dlg')}
     <div class="glinks"><button type="button" class="lnk" data-act="v-dlg-gate" data-v="register">마스터 비밀번호로 열기</button><button type="button" class="lnk" data-act="v-dlg-gate" data-v="recover">복구 키로 열기</button></div></form>`;
 }
-function unlockHere() {
+export function unlockHere() {
   // PIN이 없는 기기(처음 등록·PIN 잠김)나 금고 충돌·복구 키 표시 중이면 보안 영역 화면에서 처리하고, 열리면 이 화면으로 돌아온다
   if (!V.meta || !V.device || V.conflict || vu.recovery) { goGate(null); return; }
   pinDlgBusy = false;

@@ -3,13 +3,14 @@ import * as S from './store.js';
 import * as Sync from './sync.js';
 import * as Vault from './vault.js';
 import { initVaultUi } from './vaultui.js';
-import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, DEFAULT_TIME, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, liveTasks, taskById, selTask, onSaved } from './state.js';
+import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, DEFAULT_TIME, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml } from './render.js';
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog } from './logs.js';
 import { applyLgNs } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
+import { markFiled, initSlips } from './slips.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, TK_STATE } from './dialogs.js';
 
 const doc = () => st.doc;
@@ -33,9 +34,10 @@ function renderSyncLabel() {
 onSaved(() => { renderSyncLabel(); Sync.schedule(); });
 
 // 다른 기기의 변경이 병합되어 들어왔을 때: 저장하고 다시 그린다 (입력 중인 칸은 건드리지 않음)
-async function applyMerged({ core, logs }) {
+async function applyMerged({ core, logs, slips }) {
   if (core) { st.doc = core; await S.save(st.doc); }
   if (logs) { st.logs = logs; S.indexLogs(st.logs); await S.saveLogs(st.logs); }
+  if (slips) { st.slips = slips; await S.saveSlips(st.slips); }
   if (!['all', 'none'].includes(st.ui.filter) && !S.labelById(st.doc, st.ui.filter)) st.ui.filter = 'all';
   renderSide(); renderList(); renderTicker();
   const typing = document.activeElement && $('#panel').contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
@@ -172,6 +174,7 @@ document.addEventListener('click', async e => {
 
     // 페이지: 대시보드 · 라벨 보기 · 주제 보기
     case 'page-today': goPage({ kind: 'today', id: null }); break;
+    case 'page-slips': goPage({ kind: 'slips', id: null }); break;
     case 'page-dash': goPage({ kind: 'dash', id: null }); break;
     case 'label-view': e.stopPropagation(); goPage({ kind: 'label', id }); break;
     case 'topic-view': e.stopPropagation(); goPage({ kind: 'topic', id }); break;
@@ -369,7 +372,7 @@ document.addEventListener('click', async e => {
     }
     case 'set-dmode': st.ui.detailMode = el.dataset.v; savePrefs(); renderPanel(); setDlgBody(settingsHtml(), `[data-act="set-dmode"][data-v="${el.dataset.v}"]`); break;
     case 'toggle-showactive': st.ui.showActive = !st.ui.showActive; savePrefs(); renderList(); setDlgBody(settingsHtml(), '[data-act="toggle-showactive"]'); break;
-    case 'export-json': download(`tm2-backup-${S.todayKST().replaceAll('-', '')}.json`, JSON.stringify({ core: doc(), logs: st.logs }, null, 2)); break;
+    case 'export-json': download(`tm2-backup-${S.todayKST().replaceAll('-', '')}.json`, JSON.stringify({ core: doc(), logs: st.logs, slips: st.slips }, null, 2)); break;
     case 'wipe': if (armed(el, '정말 삭제합니다 — 한 번 더 누르세요')) { Sync.resetSeen(); await S.clearAll(); location.reload(); } break;
     case 'close-dlg': dlg.close(); break;
 
@@ -505,8 +508,10 @@ function saveLog(f) {
   let l = composer.editId ? S.logById(st.logs, composer.editId) : null;
   const kind = composer.kind;
   const links = { task_ids: ids, label_ids: lids, topic_ids: gids };
+  const fromSlips = !l && composer.slipIds?.length ? [...composer.slipIds] : [];
   if (l) S.updateLog(st.logs, l, { body, work_date: date, kind, ...links });
   else l = S.createLog(st.logs, { work_date: date, body, kind, ...links });
+  const filedN = fromSlips.length ? markFiled(fromSlips, l.id) : 0; // V8: 쪽지에서 만든 초안이면 쪽지를 정리됨으로
   // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("발생"은 상태를 바꾸지 않음)
   const moved = kind === 'work' ? ids.map(taskById).filter(t => t.status === 'todo') : [];
   moved.forEach(t => { t.status = 'in_progress'; t.completed_at = null; t.updated_at = now(); });
@@ -520,6 +525,7 @@ function saveLog(f) {
   const lid = l.id;
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
   const nsMsg = nsT ? (nsT.next_step ? ' · 다음 스텝 갱신' : ' · 다음 스텝 내림') : '';
+  if (filedN) { toast(`저장했습니다 · 쪽지 ${filedN}장 정리됨`); return; }
   toast((moved.length ? `저장했습니다 · ${moved.length > 1 ? `Task ${moved.length}건을` : '상태를'} “진행 중”으로 바꿨습니다` : (n > 1 ? `${n}곳에 연결해 저장했습니다` : '저장했습니다')) + nsMsg);
 }
 const LINK_KEY = { task: 'taskIds', label: 'labelIds', topic: 'topicIds' };
@@ -703,6 +709,7 @@ new ResizeObserver(es => {
 (async function init() {
   st.doc = await S.load();
   st.logs = await S.loadLogs();
+  st.slips = await S.loadSlips();
   await Vault.loadVault();
   initVaultUi({ render: () => { renderList(); renderSide(); }, syncInfo: () => ({ ...Sync.getState(), resolveConflict: Sync.resolveVaultConflict }) });
   Vault.onVaultChange(what => {
@@ -712,11 +719,12 @@ new ResizeObserver(es => {
   });
   loadPrefs();
   renderAll();
-  Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, apply: applyMerged, onStatus: renderSyncLabel });
+  Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, apply: applyMerged, onStatus: renderSyncLabel });
+  initSlips();
   renderSyncLabel();
   navigator.storage?.persist?.().then(v => { settingsHtml.persisted = v; }).catch(() => {});
   setInterval(() => { renderList(); renderSide(); renderTicker(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderTicker(); renderList(); } });
 })();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st.doc) { persist(true); persistLogs(true); } });
-addEventListener('pagehide', () => { if (st.doc) { persist(true); persistLogs(true); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st.doc) { persist(true); persistLogs(true); persistSlips(true); } });
+addEventListener('pagehide', () => { if (st.doc) { persist(true); persistLogs(true); persistSlips(true); } });
