@@ -66,15 +66,16 @@ function listMode() {
 function cardHtml(p, { grip = false, showDay = false, omit = null } = {}) {
   const { title, sub } = previewOf(p);
   const sel = ui.sel.has(p.id);
-  const chips = linksOf(p).filter(l => !omit || l.type !== omit.type || l.id !== omit.id).map(({ type, id }) => `<span class="slchip k-${type}">${chipIcon(type, id)}<span>${esc(targetName(type, id))}</span></span>`).join('');
+  const chips = linksOf(p).filter(l => !omit || l.type !== omit.type || l.id !== omit.id).map(({ type, id }) => (type === 'task'
+    ? `<button type="button" class="slchip k-task" data-act="open" data-id="${id}" title="Task 상세 열기">${chipIcon(type, id)}<span>${esc(targetName(type, id))}</span></button>`
+    : `<span class="slchip k-${type}">${chipIcon(type, id)}<span>${esc(targetName(type, id))}</span></span>`)).join('');
   return `<li class="slc${p.id === ui.openId ? ' cur' : ''}${p.filed_at ? ' filed' : ''}${sel ? ' sel' : ''}" data-sid="${p.id}">
     ${ui.selecting ? `<span class="slck${sel ? ' on' : ''}" aria-hidden="true">${sel ? ic('check') : ''}</span>` : ''}
-    <button type="button" class="slcb" data-act="sl-card" data-sid="${p.id}"${ui.selecting ? ` aria-pressed="${sel}"` : ''}>
+    <div class="slcw"><button type="button" class="slcb" data-act="sl-card" data-sid="${p.id}"${ui.selecting ? ` aria-pressed="${sel}"` : ''}>
       <span class="slct">${showDay ? `${md(p.day)} · ` : ''}${timeOf(p.created_at)}${p.filed_at ? ' · 정리됨' : ''}</span>
       <span class="slcp">${title ? esc(title) : '<i>빈 쪽지</i>'}</span>
       ${sub ? `<span class="slcs">${esc(sub)}</span>` : ''}
-      ${chips ? `<span class="slcm">${chips}</span>` : ''}
-    </button>
+    </button>${chips ? `<div class="slcm">${chips}</div>` : ''}</div>
     ${grip ? `<span class="slgrip" data-slgrip title="끌어서 순서 변경">${ic('grip')}</span>` : ''}
   </li>`;
 }
@@ -153,7 +154,7 @@ function sideHtml() {
   } else if (mode === 'target') {
     const { type, id } = ui.target;
     const r = visible(S.liveSlips(sd()).filter(p => p[KEY[type]].includes(id)).sort(S.compareSlipsAcross));
-    head = `<div class="slmode"><span class="slchip k-${type}">${chipIcon(type, id)}<span>${esc(targetName(type, id))}</span></span><span>${r.length}장</span>
+    head = `<div class="slmode">${type === 'task' ? `<button type="button" class="slchip k-task" data-act="open" data-id="${id}" title="Task 상세 열기">` : `<span class="slchip k-${type}">`}${chipIcon(type, id)}<span>${esc(targetName(type, id))}</span>${type === 'task' ? '</button>' : '</span>'}<span>${r.length}장</span>
       ${r.length ? `<button type="button" class="btn xs" data-act="sl-file" data-ids="${r.map(p => p.id).join(',')}" data-type="${type}" data-id="${id}">${ic('edit')}이력 작성</button>` : ''}
       <button type="button" class="icbtn sm" data-act="sl-target-off" aria-label="모아 보기 끝내기">${ic('x')}</button></div>`;
     body = byDayHtml(r) || '<p class="empty">연결된 쪽지가 없습니다.</p>';
@@ -178,11 +179,11 @@ function headHtml(p) {
     <button type="button" class="icbtn sm" data-act="sl-menu" aria-label="쪽지 메뉴" aria-haspopup="menu">${ic('dots')}</button>`;
 }
 function linksHtml(p) {
-  const chips = linksOf(p).map(({ type, id }) => `<span class="lkc sc k-${type}">${chipIcon(type, id)}<span class="t">${esc(targetName(type, id))}</span><button type="button" data-act="sl-unlink" data-type="${type}" data-id="${id}" aria-label="${esc(targetName(type, id))} 연결 해제">${ic('x')}</button></span>`).join('');
+  const chips = linksOf(p).map(({ type, id }) => `<span class="lkc sc k-${type}">${chipIcon(type, id)}${type === 'task' ? `<button type="button" class="t slopen" data-act="open" data-id="${id}" title="Task 상세 열기">${esc(targetName(type, id))}</button>` : `<span class="t">${esc(targetName(type, id))}</span>`}<button type="button" data-act="sl-unlink" data-type="${type}" data-id="${id}" aria-label="${esc(targetName(type, id))} 연결 해제">${ic('x')}</button></span>`).join('');
   return `${chips}<button type="button" class="btn xs sladd" data-act="sl-link">${ic('link')}${chips ? '연결 추가' : '연결'}</button>
     ${p.filed_at ? `<span class="slfiled">${ic('check')}이력으로 정리됨 ${md(S.kstDateOf(p.filed_at) || p.day)}<button type="button" class="lnk" data-act="sl-unfile">되돌리기</button></span>` : ''}`;
 }
-const BAR = [['b', '<b>B</b>', '굵게'], ['hl', '<span class="hlx">형</span>', '하이라이트'], ['s', '<s>S</s>', '취소선'], ['li', '•', '글머리'], ['ol', '1.', '번호'], ['q', '❝', '인용'], ['h', '<b>T</b>', '소주제 (줄 배경)'], ['code', '&lt;/&gt;', '인라인 코드'], ['codeblock', '{ }', '코드 블록'], ['blind', ic('lock'), '블라인드 (가려서 암호화)']];
+const BAR = [['b', '<b>B</b>', '굵게'], ['hl', '<span class="hlx">형</span>', '하이라이트'], ['s', '<s>S</s>', '취소선'], ['li', '•', '글머리'], ['ol', '1.', '번호'], ['out', '⇤', '내어쓰기 (Shift+Tab)'], ['in', '⇥', '들여쓰기 (Tab)'], ['q', '❝', '인용'], ['h', '<b>T</b>', '소주제 (줄 배경)'], ['code', '&lt;/&gt;', '인라인 코드'], ['codeblock', '{ }', '코드 블록'], ['blind', ic('lock'), '블라인드 (가려서 암호화)']];
 const barHtml = () => BAR.map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
 
 // views.js의 renderPage에서 부른다
@@ -190,6 +191,7 @@ export function renderSlips(el) {
   if (!st.slips) return;
   if (el.dataset.key !== 'slips') {
     el.innerHTML = `<div class="pgh slpgh"><h2>${ic('slip')}쪽지</h2>
+        <button type="button" class="btn sm sltask" data-act="sl-task" title="Task를 찾아 옆에 상세 열기 (Alt+T)">${ic('list')}Task 열기</button>
         <button type="button" class="icbtn" data-act="sl-search" aria-label="쪽지 검색" aria-expanded="${ui.searchOpen}">${ic('search')}</button>
         <button type="button" class="btn sm primary" data-act="sl-new" title="새 쪽지 (Alt+N)">${ic('plus')}새 쪽지</button></div>
       <div class="slsearch" id="slSearch"${ui.searchOpen ? '' : ' hidden'}><input class="in sm" type="search" id="slQ" placeholder="쪽지에서 찾기 (가린 내용 제외)" aria-label="쪽지 검색" value="${esc(ui.q)}" autocomplete="off"></div>
@@ -372,6 +374,29 @@ function refreshLinkDlg() {
   softRefresh();
 }
 
+// ---------- Task 찾아 옆에 열기 (PC: 쪽지와 Task 상세를 함께) ----------
+function taskSugHtml(q) {
+  const list = q.trim() ? findTasks(q, []).slice(0, 12).map(x => x.t) : (() => {
+    // 빈 검색: 오늘 쪽지에 붙인 Task → 진행 중 Task
+    const day = new Set(S.slipsOn(sd(), ui.day).flatMap(p => p.task_ids));
+    const near = [...day].map(taskById).filter(Boolean);
+    return [...near, ...openTasks(10).filter(t => !day.has(t.id))].slice(0, 12);
+  })();
+  if (!list.length) return '<p class="hint">맞는 Task가 없습니다.</p>';
+  return list.map(t => `<button type="button" class="sug" data-act="sl-task-pick" data-id="${t.id}">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}</span><span class="sub">${t.id}</span></button>`).join('');
+}
+function taskDialog() {
+  openDlg('sltask', 'Task 찾아서 열기', `<div class="sllinkdlg">
+    <input class="in" type="search" id="slTaskQ" placeholder="Task 제목·ID·메모의 단어" aria-label="Task 찾기" autocomplete="off">
+    <div class="sugs" id="slTaskSug">${taskSugHtml('')}</div></div>`);
+  requestAnimationFrame(() => $('#slTaskQ')?.focus());
+}
+function openTaskBeside(id) {
+  if (!taskById(id)) return;
+  st.ui.selectedId = id;
+  renderPanel(); renderList();
+}
+
 // ---------- 작업 이력으로 ----------
 function fileSlips(ids, scope) {
   if (ui.openId && ids.includes(ui.openId)) leaveSlipKeepOpen();
@@ -548,6 +573,8 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'sl-fmt': Ed.format(el.dataset.v); break;
+    case 'sl-task': leaveSlipKeepOpen(); taskDialog(); break;
+    case 'sl-task-pick': if (dlg.open) dlg.close(); openTaskBeside(el.dataset.id); break;
     case 'sl-blind': e.preventDefault(); e.stopPropagation(); toggleBlind(el.dataset.tok); break;
     case 'sl-search': {
       ui.searchOpen = !ui.searchOpen;
@@ -583,16 +610,25 @@ document.addEventListener('input', e => {
   if (e.target.id === 'slDayIn' && e.target.value) { ui.day = e.target.value > S.todayKST() ? S.todayKST() : e.target.value; ui.target = null; paintSide(); }
 });
 document.addEventListener('keydown', e => {
-  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === 'KeyN' || e.code === 'KeyB')) {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === 'KeyN' || e.code === 'KeyB' || e.code === 'KeyT')) {
     if (dlg.open) return;
+    if (e.code === 'KeyT' && st.ui.page.kind !== 'slips') return;
     e.preventDefault();
     if (e.code === 'KeyN') newSlip();
+    else if (e.code === 'KeyT') { leaveSlipKeepOpen(); taskDialog(); }
     else if (st.ui.page.kind === 'slips') goPrev();
   }
   if (e.key === 'Escape' && e.target.id === 'slQ') { ui.searchOpen = false; ui.q = ''; e.target.value = ''; $('#slSearch').hidden = true; paintSide(); }
 });
-dlg.addEventListener('input', e => { if (e.target.id === 'slLinkQ') $('#slLinkSug').innerHTML = sugHtml(dlgIds(), e.target.value); });
-dlg.addEventListener('keydown', e => { if (e.target.id === 'slLinkQ' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#slLinkSug .sug')?.click(); } });
+dlg.addEventListener('input', e => {
+  if (e.target.id === 'slLinkQ') $('#slLinkSug').innerHTML = sugHtml(dlgIds(), e.target.value);
+  if (e.target.id === 'slTaskQ') $('#slTaskSug').innerHTML = taskSugHtml(e.target.value);
+});
+dlg.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  if (e.target.id === 'slLinkQ') { e.preventDefault(); $('#slLinkSug .sug')?.click(); }
+  if (e.target.id === 'slTaskQ') { e.preventDefault(); $('#slTaskSug .sug')?.click(); }
+});
 dlg.addEventListener('submit', e => {
   if (e.target.id !== 'slDayForm') return;
   e.preventDefault();

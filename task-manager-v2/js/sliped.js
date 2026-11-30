@@ -77,7 +77,7 @@ function lineHtml(i) {
     case 'ul': inner = `${f.cb ? `<span class="slbox${f.cb === 'on' ? ' on' : ''}" aria-hidden="true"></span>` : ''}<span class="slt">${inlineHtml(c)}</span>`; break;
     default: inner = `<span class="slt">${inlineHtml(c)}</span>`;
   }
-  const ind = f.ind ? ` style="--ind:${f.ind}"` : '';
+  const ind = f.ind ? ` style="--ind:${f.ind}" data-d="${f.ind % 3}"` : '';
   return `<div class="sln k-${f.kind}${f.cb ? ' cb' : ''}" data-i="${i}"${ind}>${inner}</div>`;
 }
 function paint() {
@@ -343,6 +343,13 @@ function bindTa(ta) {
     }
   });
   ta.addEventListener('keydown', e => {
+    // Tab은 한글 조합 중에도 처리한다 (조합 중이면 key가 'Process'일 수 있어 code로 본다)
+    if ((e.key === 'Tab' || e.code === 'Tab') && !e.altKey && !e.ctrlKey && !e.metaKey && (UL_RE.test(ta.value) || OL_RE.test(ta.value))) {
+      e.preventDefault();
+      const dir = e.shiftKey ? -1 : 1;
+      if (e.isComposing || e.keyCode === 229) setTimeout(() => indent(dir), 0); else indent(dir);
+      return;
+    }
     if (e.isComposing || e.keyCode === 229) return;
     const a = ta.selectionStart, b = ta.selectionEnd, n = ta.value.length;
     const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
@@ -351,15 +358,6 @@ function bindTa(ta) {
     if (e.key === 'Delete' && plain && a === b && a === n && ed.active < ed.lines.length - 1) { e.preventDefault(); mergeDown(); return; }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowLeft') && plain && a === b && a === 0 && ed.active > 0) { e.preventDefault(); activate(ed.active - 1, 'end'); return; }
     if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && plain && a === b && a === n && ed.active < ed.lines.length - 1) { e.preventDefault(); activate(ed.active + 1, 'start'); return; }
-    if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const v = ta.value;
-      if (!UL_RE.test(v) && !OL_RE.test(v)) return;
-      e.preventDefault();
-      if (e.shiftKey) { const k = v.match(/^ {1,2}/)?.[0].length || 0; ta.value = v.slice(k); ta.setSelectionRange(Math.max(0, a - k), Math.max(0, b - k)); }
-      else { ta.value = '  ' + v; ta.setSelectionRange(a + 2, b + 2); }
-      onInput();
-      return;
-    }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(); ta.blur(); }
   });
   ta.addEventListener('paste', e => {
@@ -377,12 +375,36 @@ function bindTa(ta) {
   });
 }
 
+// ---------- 들여쓰기 (글머리·번호 줄) ----------
+const MAX_IND = 6;
+export function indent(dir) {
+  if (!ed.host) return false;
+  if (!ed.ta) activate(ed.lines.length - 1, 'end');
+  const ta = ed.ta;
+  if (!ta) return false;
+  const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+  if (!UL_RE.test(v) && !OL_RE.test(v)) return false;
+  const lead = v.match(/^ */)[0].length;
+  if (dir > 0) {
+    if (lead >= MAX_IND * 2) return false;
+    ta.value = '  ' + v; ta.setSelectionRange(a + 2, b + 2);
+  } else {
+    const k = Math.min(2, lead);
+    if (!k) return false;
+    ta.value = v.slice(k); ta.setSelectionRange(Math.max(0, a - k), Math.max(0, b - k));
+  }
+  ta.focus();
+  onInput();
+  return true;
+}
+
 // ---------- 서식 버튼 ----------
 const WRAP = { b: '**', hl: '==', s: '~~', code: '`', blind: '||' };
 const LINE = { li: '- ', ol: '1. ', q: '> ', h: '## ' };
 function prefixKind(m) { if (!m) return null; if (m[2]) return 'li'; if (m[3]) return 'ol'; return m[0].trim().startsWith('>') ? 'q' : 'h'; }
 export function format(kind) {
   if (!ed.host) return;
+  if (kind === 'in' || kind === 'out') { indent(kind === 'in' ? 1 : -1); return; }
   if (!ed.ta) activate(ed.lines.length - 1, 'end');
   const ta = ed.ta;
   if (!ta) return;

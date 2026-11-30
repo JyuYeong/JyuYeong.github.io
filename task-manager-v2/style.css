@@ -80,6 +80,10 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px so
 .chk{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;border:0;background:none;border-radius:50%}
 .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;padding-top:9px}
 .row1{display:flex;align-items:flex-start;gap:8px}
+/* 카드 제목 줄: 은은한 띠로 제목을 먼저 보이게 */
+.card .row1{margin:-5px 0 0 -6px;padding:5px 4px 5px 8px;border-radius:9px;background:var(--card-title);align-items:center}
+.card .row1 .idbtn{background:var(--surface)}
+.card[aria-current="true"] .row1{background:var(--card-title-cur)}
 .title{flex:1;min-width:0;font-size:15px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
 .idbtn{height:28px;padding:0 8px;border:0;border-radius:6px;background:var(--soft);font:500 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--icon);display:inline-flex;align-items:center;gap:6px;flex:none}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
@@ -1065,13 +1069,13 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 /* 좁은 화면: 목록 ↔ 편집 */
 .slwrap[data-pane="list"] .slmain{display:none}
 .slwrap[data-pane="edit"] .slside{display:none}
-@media (min-width:1000px){
+@container (min-width:660px){
   .slwrap .slside,.slwrap[data-pane="edit"] .slside{display:flex;flex:0 0 300px;position:sticky;top:0;max-height:calc(100dvh - 130px)}
   .slwrap .slmain,.slwrap[data-pane="list"] .slmain{display:flex}
   .slside .slbody{overflow-y:auto;min-height:0;flex:1;padding:0 2px 8px}
   .sleh .slback{display:none}
 }
-@media (min-width:1280px){.slwrap .slside,.slwrap[data-pane="edit"] .slside{flex-basis:340px}}
+@container (min-width:900px){.slwrap .slside,.slwrap[data-pane="edit"] .slside{flex-basis:340px}}
 .sldate{display:flex;align-items:center;gap:2px}
 .sldl{position:relative;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;height:36px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
 .sldl:hover{background:var(--hover)}
@@ -1191,3 +1195,22 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .sug.add .ic{width:14px;height:14px}
 .sug .dot{width:9px;height:9px}
 .sug .ic{width:14px;height:14px}
+
+/* ---------- V8.1 ---------- */
+:root{--card-title:#F1F4F9;--card-title-cur:#E8EEFA;--rc-today:#0F7A4A;--rc-today-bg:#DDF5E8;--rc-yday:#3756B8;--rc-yday-bg:#E4EAFB}
+@media (prefers-color-scheme:dark){:root{--card-title:#1F242E;--card-title-cur:#232C3E;--rc-today:#7EDCAA;--rc-today-bg:#143A28;--rc-yday:#9FB5F5;--rc-yday-bg:#1D2A4D}}
+.rc{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;font-weight:700;font-size:12px}
+.rc.today{background:var(--rc-today-bg);color:var(--rc-today)}
+.rc.yday{background:var(--rc-yday-bg);color:var(--rc-yday)}
+/* 쪽지 카드: 연결 칩은 버튼 밖 (Task 칩은 눌러서 옆에 상세) */
+.slcw{flex:1;min-width:0;display:flex;flex-direction:column}
+.slc .slcm{padding:0 6px 8px 12px;margin-top:-2px}
+button.slchip{border:0;cursor:pointer}
+button.slchip:hover{background:var(--hover);color:var(--accent-ink)}
+.slmode button.slchip{height:26px;font-size:12.5px}
+.sllinks .lkc button.slopen{display:block;width:auto;height:auto;flex:0 1 auto;border:0;border-radius:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sllinks .lkc button.slopen:hover{color:var(--accent-ink);text-decoration:underline}
+.sltask .ic{width:16px;height:16px}
+/* 글머리 깊이별 모양: 채운 점 → 빈 점 → 네모 */
+.sln.k-ul[data-d="1"]::before{background:none;border:1.5px solid var(--ink2);width:5px;height:5px}
+.sln.k-ul[data-d="2"]::before{border-radius:1px}

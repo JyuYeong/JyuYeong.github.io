@@ -149,8 +149,17 @@ function datesHtml(t, now) {
   }
   if (t.start_date) parts.push(`<span class="d">시작 ${md(t.start_date)}</span>`);
   const n = S.logCount(t.id);
-  if (n) parts.push(`<span class="d lg" title="작업 이력 ${n}건">${ic('note')}이력 ${n} · 최근 ${md(S.lastLogDate(t.id))}</span>`);
+  if (n) { const last = S.lastLogDate(t.id); parts.push(`<span class="d lg" title="작업 이력 ${n}건 · 최근 작업 ${md(last)}">${ic('note')}이력 ${n} · ${recentHtml(last, now.date)}</span>`); }
   return parts.length ? `<div class="dates">${parts.join('')}</div>` : '';
+}
+// 최근 작업 표기: 오늘/어제는 강조, 그 전은 "N일 전", 7일부터는 주 단위
+export function recentHtml(last, today) {
+  const d = Math.max(0, S.dayDiff(last, today));
+  if (d === 0) return '<span class="rc today">오늘</span> 작업함';
+  if (d === 1) return '<span class="rc yday">어제</span> 작업함';
+  if (d < 7) return `최근 작업 ${d}일 전`;
+  const w = Math.floor(d / 7);
+  return `최근 작업 ${w === 1 ? '일주일' : w + '주'} 전`;
 }
 const successorsOf = t => liveTasks().filter(s => s.blocked_by === t.id);
 // 확인 대기 배지: 판단일이 되면 "판단할 때"(강조), 그 전엔 "판단 M/D"
