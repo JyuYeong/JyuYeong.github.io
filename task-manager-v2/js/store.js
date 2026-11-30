@@ -389,6 +389,8 @@ export const logById = (ld, id) => ld.logs.find(l => l.id === id && !l.deleted_a
 export const logsOfTask = (ld, taskId) => ld.logs.filter(l => !l.deleted_at && l.task_ids.includes(taskId)).sort(compareLogs);
 // 카드 요약용: 작업·발생 모두 센다
 export const logCount = taskId => { let n = 0; for (const idx of [logIdx, evIdx]) idx.get(taskId)?.forEach(c => { n += c; }); return n; };
+// 마지막 발생일 (V8.3): 카드에서 "마지막 작업"보다 최근 발생이 있으면 덧붙인다
+export const lastEventDate = taskId => { let d = ''; evIdx.get(taskId)?.forEach((_, k) => { if (k > d) d = k; }); return d; };
 export const lastLogDate = taskId => { let d = ''; for (const idx of [logIdx, evIdx]) idx.get(taskId)?.forEach((_, k) => { if (k > d) d = k; }); return d; };
 // 연결 개수 (Task + 라벨 + 주제)
 export const logLinkCount = l => l.task_ids.length + (l.label_ids?.length || 0) + (l.topic_ids?.length || 0);

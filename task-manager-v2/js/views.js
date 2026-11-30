@@ -8,7 +8,7 @@ import { dayLabel, scopeBtns } from './logs.js';
 import { vaultPageHtml, vaultLabelSection } from './vaultui.js';
 import { renderToday } from './today.js';
 import { renderSlips, leaveSlipsPage } from './slips.js';
-import { reviewBadge } from './render.js';
+import { reviewBadge, lastWorkHtml } from './render.js';
 
 const doc = () => st.doc;
 const BUCKETS = [['all', '전체'], ['todo', '대기'], ['in_progress', '진행 중'], ['delayed', '지연 중'], ['review', '확인 대기'], ['done', '완료'], ['canceled', '취소']];
@@ -34,15 +34,14 @@ function statChips(c, scope) {
 function taskRow(t, now, { showLabels = true, topicsOf = null } = {}) {
   const ds = S.displayStatus(t, now);
   const ls = S.taskLabels(doc(), t);
-  const sm = S.dayCheckOn(t) && !S.isFin(t) && !S.isReview(t) ? S.dayCheckSummary(t, now.date) : null;
-  const last = S.lastActivity(t);
+  const lw = !S.isFin(t) && !S.isReview(t) ? lastWorkHtml(t, now.date) : '';
   const tps = topicsOf ? S.taskTopics(doc(), t).filter(g => g.label_id === topicsOf) : [];
   return `<article class="trow${S.isFin(t) ? ' fin' : ''}" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
-    ${stIcon(S.iconStatus(t, now))}<span class="tt">${esc(t.title)}</span>
+    ${stIcon(S.iconStatus(t, now))}<span class="ub u-${t.urgency}" title="긴급도 ${esc({ urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' }[t.urgency] || '')}">${({ urgent: 'U', high: 'H', medium: 'M', low: 'L' })[t.urgency] || ''}</span><span class="tt">${esc(t.title)}</span>
     ${tps.length ? `<span class="tps">${tps.map(g => `<span class="tpg${g.archived ? ' arch' : ''}" title="주제: ${esc(g.name)}">${ic('tag')}${esc(g.name)}</span>`).join('')}</span>` : ''}
     ${reviewBadge(t, now.date)}
     ${showLabels ? `<span class="tl3">${ls.map(dot).join('')}</span>` : ''}
-    <span class="tm">${t.due_date ? `<span class="${ds === 'delayed' ? 'late' : ''}">마감 ${dueText(t.due_date, now.date)}</span>` : ''}${sm ? `<span class="${sm.warn ? 'warn' : ''}">${esc(sm.text)}</span>` : last && !S.isFin(t) && !S.isReview(t) ? `<span>최근 ${md(last)}</span>` : ''}</span>
+    <span class="tm">${lw ? `<span class="lw">${lw}</span>` : ''}${t.due_date ? `<span class="${ds === 'delayed' ? 'late' : ''}">마감 ${dueText(t.due_date, now.date)}</span>` : ''}</span>
   </article>`;
 }
 // 이력 모아 보기: Task 이력 + 라벨·주제에 직접 남긴 이력 (V5.5). "더 보기"로 늘린 개수는 화면을 옮기면 처음으로

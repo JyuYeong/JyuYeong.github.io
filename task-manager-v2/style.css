@@ -1223,3 +1223,10 @@ dialog.dock{position:fixed;inset:0 0 0 auto;margin:0;width:var(--dockw,460px);ma
 dialog.dock .dlg-b{flex:1;min-height:0}
 dialog.dock #lgBody{min-height:38vh}
 body.dock-pad .app{padding-right:var(--dockw,460px)}
+
+/* ---------- V8.3 ---------- */
+/* 라벨 보기 한 줄: 긴급도 약어 상자 (U/H/M/L) */
+.trow .ub{flex:none;display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:5px;font:800 11px/1 system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif}
+.trow .tm .lw{color:var(--muted)}
+.trow .tm .rc{height:18px;font-size:11px;padding:0 5px}
+.trow .tm{align-items:center}

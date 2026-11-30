@@ -120,6 +120,12 @@ dlg.addEventListener('close', () => {
   if (dlg.classList.contains('dock')) { dlg.classList.remove('dock'); dockOff(); }
   if (stash) { const s = stash; stash = null; setTimeout(() => { if (!dlg.open) unstash(s); }, 0); }
 });
+// 붙은 창이 열린 채 창 크기가 줄면(Windows 창 나누기 등) 입력값은 그대로 두고 가운데 창으로 바꾼다
+addEventListener('resize', () => {
+  if (!isDocked()) return;
+  if (innerWidth < 1000) { closeQuiet(); dlg.classList.remove('dock'); dockOff(); dlg.showModal(); }
+  else dockOn();
+});
 // 오른쪽에 붙은 창은 비모달이라 Esc를 직접 처리한다 (창 안에 포커스가 있을 때만)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && isDocked() && dlg.contains(document.activeElement) && !document.querySelector('#menuRoot .pop')) { e.preventDefault(); dlg.close(); } });
 

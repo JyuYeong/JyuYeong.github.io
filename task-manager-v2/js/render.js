@@ -149,17 +149,29 @@ function datesHtml(t, now) {
   }
   if (t.start_date) parts.push(`<span class="d">시작 ${md(t.start_date)}</span>`);
   const n = S.logCount(t.id);
-  if (n) { const last = S.lastLogDate(t.id); parts.push(`<span class="d lg" title="작업 이력 ${n}건 · 최근 작업 ${md(last)}">${ic('note')}이력 ${n} · ${recentHtml(last, now.date)}</span>`); }
+  if (n) {
+    const lw = S.lastActivity(t), le = S.lastEventDate(t.id);
+    const tip = [lw ? `마지막 작업 ${md(lw)}` : '', le ? `마지막 발생 ${md(le)}` : ''].filter(Boolean).join(' · ');
+    parts.push(`<span class="d lg" title="작업 이력 ${n}건${tip ? ' · ' + tip : ''}">${ic('note')}이력 ${n} · ${lastWorkHtml(t, now.date)}</span>`);
+  }
   return parts.length ? `<div class="dates">${parts.join('')}</div>` : '';
 }
-// 최근 작업 표기: 오늘/어제는 강조, 그 전은 "N일 전", 7일부터는 주 단위
-export function recentHtml(last, today) {
-  const d = Math.max(0, S.dayDiff(last, today));
-  if (d === 0) return '<span class="rc today">오늘</span> 작업함';
-  if (d === 1) return '<span class="rc yday">어제</span> 작업함';
-  if (d < 7) return `최근 작업 ${d}일 전`;
-  const w = Math.floor(d / 7);
-  return `최근 작업 ${w === 1 ? '일주일' : w + '주'} 전`;
+// 날짜 상대 표기: 오늘/어제는 색 강조, 그 전은 "N일 전", 7일부터는 주 단위
+export function relDayHtml(d, today) {
+  const n = Math.max(0, S.dayDiff(d, today));
+  if (n === 0) return '<span class="rc today">오늘</span>';
+  if (n === 1) return '<span class="rc yday">어제</span>';
+  if (n < 7) return `${n}일 전`;
+  const w = Math.floor(n / 7);
+  return `${w === 1 ? '일주일' : w + '주'} 전`;
+}
+// V8.3: "마지막 작업"(작업 이력·직접 찍은 날)을 기준으로, 그보다 최근에 발생이 있으면 덧붙인다
+export function lastWorkHtml(t, today) {
+  const lw = S.lastActivity(t), le = S.lastEventDate(t.id);
+  const parts = [];
+  if (lw) parts.push(`마지막 작업 ${relDayHtml(lw, today)}`);
+  if (le && le > lw) parts.push(`발생 ${relDayHtml(le, today)}`);
+  return parts.join(' · ');
 }
 const successorsOf = t => liveTasks().filter(s => s.blocked_by === t.id);
 // 확인 대기 배지: 판단일이 되면 "판단할 때"(강조), 그 전엔 "판단 M/D"
@@ -202,11 +214,12 @@ export function dayStripHtml(t, now) {
     const ev = S.hasEventOn(t, d);
     const cls = `dc${w ? ' on' : ''}${ev ? ' ev' : ''}${S.isOver(t, d) ? ' over' : ''}${d === today ? ' today' : d > today ? ' fut' : ''}`;
     const inner = `<i></i><b>${+d.slice(8)}</b>`;
-    if (d === today && can) return `<button type="button" class="${cls}" data-act="dc-today" data-id="${t.id}" aria-pressed="${w}" aria-label="오늘(${md(d)}) 손댄 날로 ${w ? '표시됨, 해제하려면 선택' : '표시'}" title="오늘 손댄 날로 표시/해제">${inner}</button>`;
+    if (d === today && can) return `<button type="button" class="${cls}" data-act="dc-today" data-id="${t.id}" aria-pressed="${w}" aria-label="오늘(${md(d)}) ${w ? '손댐, 눌러서 이력 보기' : '작업 이력 쓰기'}" title="${w ? '오늘 이력 보기' : '오늘 작업 이력 쓰기'}">${inner}</button>`;
     return `<span class="${cls}" title="${md(d)} ${w ? '손댐' : d > today ? '' : '안 함'}${ev ? ' · 발생 있음' : ''}${S.isOver(t, d) ? ' (마감 초과)' : ''}">${inner}</span>`;
   };
   const sm = S.dayCheckSummary(t, today);
-  return `<div class="dstrip" aria-label="날짜별 체크: ${esc(sm.text)}">${cutL ? '<span class="dcut" aria-hidden="true">…</span>' : ''}${days.map(cell).join('')}${cutR ? '<span class="dcut" aria-hidden="true">…</span>' : ''}<span class="dsum${sm.warn ? ' warn' : ''}">${esc(sm.text)}</span></div>`;
+  // V8.3: "N일째 안 함" 문구는 카드에서 뺀다 (위 줄의 "마지막 작업"과 겹쳐 헷갈림). 화면 읽기용 이름에만 남긴다
+  return `<div class="dstrip" aria-label="날짜별 체크: ${esc(sm.text)}">${cutL ? '<span class="dcut" aria-hidden="true">…</span>' : ''}${days.map(cell).join('')}${cutR ? '<span class="dcut" aria-hidden="true">…</span>' : ''}</div>`;
 }
 function dayCalHtml(t, now) {
   if (!t.start_date || !t.due_date) return '<p class="hint">시작일과 마감일을 모두 넣으면 표시됩니다.</p>';

@@ -88,6 +88,8 @@ function setStatus(t, v) {
   else if (v === 'review' && was !== 'review') toast(`확인 대기 · ${+t.review_on.slice(5, 7)}/${+t.review_on.slice(8)}에 다시 판단`, { act: 'open', id: t.id, label: '판단일 바꾸기' });
 }
 // 이력이 있는 날은 점을 지울 수 없고, 누르면 해당 이력으로 이동한다
+// V8.3: 빈 날을 누르면 점만 찍지 않고 그날 작업 이력 작성 창을 연다 (저장하면 그 작업일로 점이 찍힌다).
+//       예전에 이력 없이 직접 찍어 둔 점은 누르면 지운다
 function openLogsAt(t, date) {
   st.ui.selectedId = t.id; renderPanel(); renderList();
   requestAnimationFrame(() => scrollToLog({ date }));
@@ -95,12 +97,14 @@ function openLogsAt(t, date) {
 function markDay(t, date, fromPanel = false) {
   if (!t || date > S.todayKST()) return;
   if (S.hasLogOn(t, date)) { openLogsAt(t, date); return; }
-  const on = S.toggleMarked(t, date);
-  let msg = '';
-  if (on && t.status === 'todo') { t.status = 'in_progress'; t.completed_at = null; msg = '상태를 “진행 중”으로 바꿨습니다'; }
-  touch(t);
-  if (st.ui.selectedId === t.id) renderPanel(fromPanel ? `[data-act="dc-day"][data-d="${date}"]` : undefined);
-  if (msg) toast(msg);
+  if (t.marked_days.includes(date)) {
+    S.toggleMarked(t, date);
+    touch(t);
+    if (st.ui.selectedId === t.id) renderPanel(fromPanel ? `[data-act="dc-day"][data-d="${date}"]` : undefined);
+    toast('이력 없이 찍어 둔 점을 지웠습니다');
+    return;
+  }
+  openComposer(t.id, null, { date });
 }
 
 // ---------- 고르는 메뉴 (라벨·주제는 여러 개) ----------
