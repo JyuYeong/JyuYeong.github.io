@@ -453,7 +453,7 @@ function dayDialog(p) {
     <p class="hint">새벽에 쓴 쪽지를 전날 업무로 옮길 때 씁니다.</p>
     <input class="in" type="date" name="day" max="${S.todayKST()}" value="${p.day}" aria-label="쪽지 날짜" required>
     <button class="btn primary" type="submit">옮기기</button></form>`);
-  dlg.querySelector('input[type=date]').focus();
+  dlg.querySelector('input[type=date]')?.focus();
 }
 function slipMenu(anchor, p) {
   let armedDel = false;

@@ -1069,12 +1069,13 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 /* 좁은 화면: 목록 ↔ 편집 */
 .slwrap[data-pane="list"] .slmain{display:none}
 .slwrap[data-pane="edit"] .slside{display:none}
-@container (min-width:660px){
-  .slwrap .slside,.slwrap[data-pane="edit"] .slside{display:flex;flex:0 0 300px;position:sticky;top:0;max-height:calc(100dvh - 130px)}
+@container (min-width:580px){
+  .slwrap .slside,.slwrap[data-pane="edit"] .slside{display:flex;flex:0 0 250px;position:sticky;top:0;max-height:calc(100dvh - 130px)}
   .slwrap .slmain,.slwrap[data-pane="list"] .slmain{display:flex}
   .slside .slbody{overflow-y:auto;min-height:0;flex:1;padding:0 2px 8px}
   .sleh .slback{display:none}
 }
+@container (min-width:760px){.slwrap .slside,.slwrap[data-pane="edit"] .slside{flex-basis:300px}}
 @container (min-width:900px){.slwrap .slside,.slwrap[data-pane="edit"] .slside{flex-basis:340px}}
 .sldate{display:flex;align-items:center;gap:2px}
 .sldl{position:relative;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;height:36px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer}
@@ -1204,6 +1205,8 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .rc.yday{background:var(--rc-yday-bg);color:var(--rc-yday)}
 /* 쪽지 카드: 연결 칩은 버튼 밖 (Task 칩은 눌러서 옆에 상세) */
 .slcw{flex:1;min-width:0;display:flex;flex-direction:column}
+.slcw>.slcb{flex:none}
+.sllist>.slc{flex:none}
 .slc .slcm{padding:0 6px 8px 12px;margin-top:-2px}
 button.slchip{border:0;cursor:pointer}
 button.slchip:hover{background:var(--hover);color:var(--accent-ink)}
@@ -1214,3 +1217,9 @@ button.slchip:hover{background:var(--hover);color:var(--accent-ink)}
 /* 글머리 깊이별 모양: 채운 점 → 빈 점 → 네모 */
 .sln.k-ul[data-d="1"]::before{background:none;border:1.5px solid var(--ink2);width:5px;height:5px}
 .sln.k-ul[data-d="2"]::before{border-radius:1px}
+
+/* ---------- V8.2: 오른쪽에 붙는 작업 이력 창 (쪽지 화면, PC) ---------- */
+dialog.dock{position:fixed;inset:0 0 0 auto;margin:0;width:var(--dockw,460px);max-width:none;height:100dvh;max-height:none;border-radius:0;border-left:1px solid var(--line2);box-shadow:-8px 0 28px var(--shadow);z-index:25;display:flex;flex-direction:column}
+dialog.dock .dlg-b{flex:1;min-height:0}
+dialog.dock #lgBody{min-height:38vh}
+body.dock-pad .app{padding-right:var(--dockw,460px)}

@@ -72,10 +72,37 @@ export function toast(msg, action) {
 
 // ---------- 다이얼로그 ----------
 export const dlg = document.getElementById('dlg');
-export function openDlg(kind, title, bodyHtml) {
+// dock: 화면 오른쪽에 붙는 비모달 창 (V8.2: 쪽지를 보면서 작업 이력 쓰기). 다른 창(연결·PIN 등)이 열리면
+// 잠시 접어 두었다가(입력값 포함) 그 창이 닫히면 다시 편다
+let ignoreClose = 0, stash = null;
+const isDocked = () => dlg.open && dlg.classList.contains('dock');
+function dockOn() {
+  const b = document.body;
+  const side = b.classList.contains('dm-side') && !b.classList.contains('no-sel');
+  const w = side ? Math.round(document.querySelector('#panel')?.getBoundingClientRect().width || 0) : 0;
+  b.style.setProperty('--dockw', (w >= 360 ? w : 460) + 'px');
+  b.classList.add('log-dock');
+  b.classList.toggle('dock-pad', !(side && w >= 360)); // 오른쪽 상세가 없으면 본문을 밀어 가리지 않게
+}
+function dockOff() { document.body.classList.remove('log-dock', 'dock-pad'); }
+function closeQuiet() { ignoreClose++; dlg.close(); }
+function snapshot() {
+  return { kind: dlg.dataset.kind, html: dlg.innerHTML, vals: [...dlg.querySelectorAll('input,textarea,select')].map(x => (x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.value)) };
+}
+function unstash(s) {
+  dlg.dataset.kind = s.kind;
+  dlg.innerHTML = s.html;
+  [...dlg.querySelectorAll('input,textarea,select')].forEach((x, i) => { const v = s.vals[i]; if (v === undefined) return; if (x.type === 'checkbox' || x.type === 'radio') x.checked = v; else x.value = v; });
+  dlg.classList.add('dock'); dockOn(); dlg.show();
+}
+export function openDlg(kind, title, bodyHtml, { dock = false } = {}) {
+  if (isDocked() && !dock) { stash = snapshot(); dlg.classList.remove('dock'); dockOff(); closeQuiet(); }
+  else if (dlg.open && !isDocked() && dock) { stash = null; closeQuiet(); }
   dlg.dataset.kind = kind;
   dlg.innerHTML = `<div class="dlg-h"><h2>${esc(title)}</h2><button class="icbtn" data-act="close-dlg" aria-label="닫기">${ic('x')}</button></div><div class="dlg-b">${bodyHtml}</div>`;
-  if (!dlg.open) dlg.showModal();
+  dlg.classList.toggle('dock', dock);
+  if (dock) dockOn();
+  if (!dlg.open) dock ? dlg.show() : dlg.showModal();
 }
 export const dlgIs = kind => dlg.open && dlg.dataset.kind === kind;
 export function setDlgBody(html, focusSel) {
@@ -86,8 +113,15 @@ export function setDlgBody(html, focusSel) {
   b.scrollTop = st;
   if (focusSel) dlg.querySelector(focusSel)?.focus();
 }
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-dlg.addEventListener('close', () => { dlg.dataset.kind = ''; });
+dlg.addEventListener('click', e => { if (e.target === dlg && !dlg.classList.contains('dock')) dlg.close(); });
+dlg.addEventListener('close', () => {
+  if (ignoreClose) { ignoreClose--; return; }
+  dlg.dataset.kind = '';
+  if (dlg.classList.contains('dock')) { dlg.classList.remove('dock'); dockOff(); }
+  if (stash) { const s = stash; stash = null; setTimeout(() => { if (!dlg.open) unstash(s); }, 0); }
+});
+// 오른쪽에 붙은 창은 비모달이라 Esc를 직접 처리한다 (창 안에 포커스가 있을 때만)
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && isDocked() && dlg.contains(document.activeElement) && !document.querySelector('#menuRoot .pop')) { e.preventDefault(); dlg.close(); } });
 
 // ---------- 팝오버 메뉴 ----------
 // items: [{ label, sub, icon, cur, add, head, check, note, onPick }] 또는 그것을 돌려주는 함수

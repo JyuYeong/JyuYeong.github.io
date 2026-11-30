@@ -473,6 +473,8 @@ function offsetAt(lineEl, x, y) {
 }
 function onHostClick(e) {
   if (e.target.closest('[data-act], a, textarea, .sln.editing')) return;
+  const sel = getSelection();
+  if (sel && !sel.isCollapsed && ed.host.contains(sel.anchorNode)) return; // 글자를 드래그해 고르는 중이면 편집으로 바꾸지 않는다 (복사용)
   const ln = e.target.closest('.sln[data-i]');
   if (ln) { activate(+ln.dataset.i, offsetAt(ln, e.clientX, e.clientY)); return; }
   // 줄 아래 빈 곳: 마지막 줄 끝 (마지막 줄에 글이 있으면 새 줄)

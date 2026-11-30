@@ -162,6 +162,8 @@ export function openComposer(target, editId = null, opts = {}) {
   const today = S.todayKST();
   const nSlip = composer.slipIds.length;
   const date0 = l ? l.work_date : opts.date && opts.date <= today ? opts.date : today;
+  // V8.2: PC 쪽지 화면에서는 오른쪽에 붙여 열어 쪽지를 보면서 쓴다
+  const dock = st.ui.page.kind === 'slips' && innerWidth >= 1000;
   openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : '이력 추가', `<form id="logForm" autocomplete="off">
     <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}">${v === 'work' ? '작업 · 내가 한 일' : '발생 · 일어난 일'}</button>`).join('')}</div>
     <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${composer.kind === 'event' ? '발생일' : '작업일'}</label><input class="in xs" type="date" id="lgDate" name="work_date" max="${today}" value="${date0}" required><span class="lgnote" id="lgDateNote"></span></div>
@@ -175,7 +177,7 @@ export function openComposer(target, editId = null, opts = {}) {
     ${nSlip ? `<p class="hint">쪽지 ${nSlip}장을 이어 붙인 초안입니다. 다듬어서 저장하면 쪽지는 “정리됨”으로 표시됩니다. 가린 부분은 [가림]으로 바꿨습니다.</p>` : ''}
     <p class="hint">이력은 암호화되지 않습니다. 계정·고객사 네트워크 상세 같은 민감 정보는 넣지 마세요. <span class="cnt2" id="lgCount">0자</span></p>
     <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : '추가'}</button></div>
-  </form>`);
+  </form>`, { dock });
   setKind(composer.kind); refreshCount();
   resetLgNs(); refreshLgNs(composer.taskIds);
   const ta = $('#lgBody');
