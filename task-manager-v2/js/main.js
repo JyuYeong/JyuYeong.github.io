@@ -11,7 +11,7 @@ import { applyLgNs } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
 import { markFiled, initSlips } from './slips.js';
-import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, TK_STATE } from './dialogs.js';
+import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, holidaysHtml, TK_STATE } from './dialogs.js';
 
 const doc = () => st.doc;
 const now = () => new Date().toISOString();
@@ -47,6 +47,7 @@ async function applyMerged({ core, logs, slips }) {
     if (dlgIs('filter')) setDlgBody(filterHtml());
     if (dlgIs('labels')) refreshLabelsDlg();
     if (dlgIs('ticker')) refreshTickerDlg();
+    if (dlgIs('holidays')) refreshHolDlg();
   }
 }
 
@@ -60,6 +61,7 @@ function setRail(v) { st.ui.railOpen = v; $('.app').classList.toggle('rail-open'
 function closePanel() { st.ui.selectedId = null; renderPanel(); renderList(); }
 function refreshFilter() { savePrefs(); renderList(); renderSide(); if (dlgIs('filter')) setDlgBody(filterHtml()); }
 const tog = (arr, v) => (arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v]);
+const refreshHolDlg = focusSel => { if (dlgIs('holidays')) setDlgBody(holidaysHtml(), focusSel); };
 const refreshTickerDlg = focusSel => { if (dlgIs('ticker')) setDlgBody(tickerHtml(), focusSel); };
 const tickerById = id => doc().ticker.find(k => k.id === id && !k.deleted_at);
 function updateTickerRow(k) {
@@ -374,6 +376,8 @@ document.addEventListener('click', async e => {
       }
       break;
     }
+    case 'holidays': openDlg('holidays', '공휴일', holidaysHtml()); break;
+    case 'hol-del': S.removeHoliday(doc(), id); persist(); renderList(); renderPanel(); refreshHolDlg('#holForm input[name="date"]'); break;
     case 'set-dmode': st.ui.detailMode = el.dataset.v; savePrefs(); renderPanel(); setDlgBody(settingsHtml(), `[data-act="set-dmode"][data-v="${el.dataset.v}"]`); break;
     case 'toggle-showactive': st.ui.showActive = !st.ui.showActive; savePrefs(); renderList(); setDlgBody(settingsHtml(), '[data-act="toggle-showactive"]'); break;
     case 'export-json': download(`tm2-backup-${S.todayKST().replaceAll('-', '')}.json`, JSON.stringify({ core: doc(), logs: st.logs, slips: st.slips }, null, 2)); break;
@@ -570,7 +574,11 @@ dlg.addEventListener('submit', e => {
   const f = e.target;
   if (f.id === 'logForm') { saveLog(f); return; }
   const fd = new FormData(f);
-  if (f.id === 'tkForm') {
+  if (f.id === 'holForm') {
+    const r = S.addHoliday(doc(), fd.get('date'), fd.get('name'));
+    if (r.error) { toast(r.error); return; }
+    persist(); renderList(); renderPanel(); refreshHolDlg('#holForm input[name="date"]');
+  } else if (f.id === 'tkForm') {
     if (S.createTicker(doc(), fd.get('text'))) { persist(); renderTicker(); refreshTickerDlg('#tkForm input'); }
   } else if (f.id === 'viewForm') {
     const v = S.saveView(doc(), fd.get('name'), st.ui.filter, st.q);

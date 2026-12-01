@@ -5,7 +5,7 @@ import { esc, ic, openDlg, dlgIs, setDlgBody } from './util.js';
 import { visibleTasks, byCreated } from './render.js';
 import * as Sync from './sync.js';
 
-export const APP_VERSION = 'v2 · V8.5';
+export const APP_VERSION = 'v2 · V8.6';
 const doc = () => st.doc;
 const live = arr => arr.filter(x => !x.deleted_at);
 const seg = (field, options, cur) => `<div class="seg xs" role="group">${options.map(([v, l]) => `<button type="button" data-act="set-${field}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -135,8 +135,24 @@ export function settingsHtml() {
     <div class="kv"><span>Task / 라벨 / 주제</span><span>${liveTasks().length}건 / ${S.liveLabels(doc()).length}개 / ${live(doc().topics).length}개</span></div>
     <button class="btn" data-act="labels">라벨·주제 관리</button>
     <button class="btn" data-act="ticker">티커 관리</button>
+    <button class="btn" data-act="holidays">공휴일 관리 (${S.holidays(doc()).length}일)</button>
     <button class="btn" data-act="export-json">JSON 내려받기 (백업)</button>
     <button class="btn danger" data-act="wipe">이 기기 데이터 삭제</button>`;
+}
+
+// ---------- 공휴일 (V8.6) ----------
+const WDK = ['일', '월', '화', '수', '목', '금', '토'];
+export function holidaysHtml() {
+  const today = S.todayKST();
+  const list = S.holidays(doc());
+  const byYear = new Map();
+  list.forEach(h => { const y = h.date.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(h); });
+  const rows = [...byYear].map(([y, hs]) => `<div class="hlyr"><span class="fl">${y}년 · ${hs.length}일</span>${hs.map(h => `<div class="hlrow${h.date < today ? ' past' : ''}">
+      <span class="hd">${+h.date.slice(5, 7)}/${+h.date.slice(8)} (${WDK[S.weekdayOf(h.date)]})</span><span class="hn">${esc(h.name || '공휴일')}</span>
+      <button type="button" class="icbtn sm" data-act="hol-del" data-id="${h.date}" aria-label="${h.date} ${esc(h.name || '공휴일')} 삭제">${ic('trash')}</button></div>`).join('')}</div>`).join('');
+  return `<form class="prow hlform" id="holForm" autocomplete="off"><input class="in" type="date" name="date" aria-label="날짜" required><input class="in" name="name" maxlength="30" placeholder="이름 (예: 설날, 대체공휴일)" aria-label="공휴일 이름"><button class="btn primary" type="submit">추가</button></form>
+    <div class="hllist">${rows || '<p class="hint">등록한 공휴일이 없습니다.</p>'}</div>
+    <p class="hint">여기 등록한 날과 토·일요일은 날짜별 체크에서 흐린 빨간 테두리로 보입니다. 그날 작업해 초록으로 채워져도 빨간 테두리는 은은하게 남습니다. 같은 날짜를 다시 추가하면 이름만 바뀝니다. 다른 기기와 동기화됩니다.</p>`;
 }
 
 // ---------- 티커 ----------

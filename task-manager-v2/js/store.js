@@ -339,6 +339,37 @@ export function setTickerSettings(doc, patch) {
   Object.assign(s, patch, { updated_at: nowIso(), deleted_at: null });
   return s;
 }
+// ---------- 공휴일 (V8.6) ----------
+// 설정 항목 하나(S-holidays)에 { date, name } 목록으로 둔다. 동기화는 다른 설정처럼 항목 단위
+const HOL_ID = 'S-holidays';
+export function holidays(doc) {
+  const s = doc.settings.find(x => x.id === HOL_ID && !x.deleted_at);
+  return (Array.isArray(s?.days) ? s.days : []).filter(h => /^\d{4}-\d{2}-\d{2}$/.test(h?.date || '')).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+function setHolidays(doc, days) {
+  let s = doc.settings.find(x => x.id === HOL_ID);
+  const ts = nowIso();
+  if (!s) { s = { id: HOL_ID, days: [], created_at: ts, updated_at: ts, deleted_at: null }; doc.settings.push(s); }
+  Object.assign(s, { days, updated_at: ts, deleted_at: null });
+}
+export function addHoliday(doc, date, name) {
+  date = String(date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '날짜를 고르세요' };
+  name = String(name || '').trim().slice(0, 30);
+  const list = holidays(doc).filter(h => h.date !== date);
+  list.push({ date, name });
+  setHolidays(doc, list.sort((a, b) => (a.date < b.date ? -1 : 1)));
+  return { ok: true };
+}
+export function removeHoliday(doc, date) { setHolidays(doc, holidays(doc).filter(h => h.date !== date)); }
+export const holidayOf = (doc, date) => holidays(doc).find(h => h.date === date) || null;
+// 쉬는 날 종류: 'sun' | 'sat' | 'hol' | ''
+export function restKind(doc, date) {
+  if (holidayOf(doc, date)) return 'hol';
+  const w = weekdayOf(date);
+  return w === 0 ? 'sun' : w === 6 ? 'sat' : '';
+}
+
 export function createTicker(doc, text) {
   text = String(text || '').trim().slice(0, 120);
   if (!text) return null;
