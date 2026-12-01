@@ -303,6 +303,8 @@ export function newSlip() {
 }
 // 다른 화면으로 갈 때 (views.js에서 부른다)
 export function leaveSlipsPage() {
+  const bar = document.body.querySelector(':scope > #slBar');
+  if (bar) { bar.remove(); document.body.classList.remove('sl-kb'); }
   if (Ed.ed.host) { leaveSlip(); Ed.unmount(); }
 }
 function goPrev() {
@@ -646,6 +648,44 @@ dlg.addEventListener('close', () => { if (st.ui.page.kind === 'slips') softRefre
 // 앱을 내리거나 닫을 때 편집 중인 내용을 바로 저장
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st.slips) { leaveSlipKeepOpen(); persistSlips(true); } });
 addEventListener('pagehide', () => { if (st.slips) { leaveSlipKeepOpen(); persistSlips(true); } });
+
+// ---------- 키보드 위 서식 버튼 줄 (V8.4, 휴대폰) ----------
+// 키보드가 올라오면 서식 버튼 줄을 키보드 바로 위에 고정한다. 키보드가 없으면 지금처럼 편집 상자 아래(sticky)
+// - viewport 메타의 interactive-widget=resizes-content를 지원하는 브라우저는 화면 자체가 줄어 sticky로 해결된다
+// - 지원하지 않으면(키보드가 화면 위에 덮이기만 하면) visualViewport로 키보드 높이를 재서 fixed로 띄운다
+const vv = globalThis.visualViewport;
+let barRaf = 0;
+function placeBar() {
+  barRaf = 0;
+  const bar = $('#slBar');
+  if (!bar) { document.body.classList.remove('sl-kb'); return; }
+  if (st.ui.page.kind !== 'slips' && bar.parentElement === document.body) { bar.remove(); document.body.classList.remove('sl-kb'); return; }
+  const cover = vv ? Math.round(innerHeight - vv.height - vv.offsetTop) : 0; // 키보드가 가린 높이
+  const on = st.ui.page.kind === 'slips' && Ed.isEditing() && cover > 80 && !bar.hidden;
+  // 쪽지 영역(.slwrap)은 컨테이너 쿼리 때문에 fixed의 기준이 되므로, 띄울 때는 body로 옮겼다가 되돌린다
+  const home = $('#slMain');
+  if (on && bar.parentElement !== document.body) document.body.append(bar);
+  if (!on && home && bar.parentElement !== home) home.insertBefore(bar, $('#slEmpty'));
+  bar.classList.toggle('kb', on);
+  bar.style.bottom = on ? cover + 'px' : '';
+  document.body.classList.toggle('sl-kb', on);
+  document.body.style.setProperty('--kb', on ? cover + 'px' : '0px');
+  if (on) keepCaretVisible(bar);
+}
+// 쓰고 있는 줄이 키보드·버튼 줄 뒤로 숨지 않게 본문을 올린다
+function keepCaretVisible(bar) {
+  const ta = Ed.ed.ta, sc = $('#page');
+  if (!ta || !sc || !vv) return;
+  const r = ta.getBoundingClientRect();
+  const limit = vv.offsetTop + vv.height - bar.offsetHeight - 8;
+  if (r.bottom > limit) sc.scrollTop += Math.ceil(r.bottom - limit);
+}
+const queueBar = () => { if (!barRaf) barRaf = requestAnimationFrame(placeBar); };
+vv?.addEventListener('resize', queueBar);
+vv?.addEventListener('scroll', queueBar);
+document.addEventListener('focusin', queueBar);
+document.addEventListener('focusout', () => setTimeout(queueBar, 50));
+document.addEventListener('input', e => { if (document.body.classList.contains('sl-kb') && e.target.classList?.contains('slin')) queueBar(); });
 
 // ---------- 끌어서 순서 변경 (그날 목록 안에서, 손잡이로) ----------
 document.addEventListener('pointerdown', e => {

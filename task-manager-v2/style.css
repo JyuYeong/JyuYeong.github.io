@@ -1230,3 +1230,7 @@ body.dock-pad .app{padding-right:var(--dockw,460px)}
 .trow .tm .lw{color:var(--muted)}
 .trow .tm .rc{height:18px;font-size:11px;padding:0 5px}
 .trow .tm{align-items:center}
+
+/* ---------- V8.4: 휴대폰 키보드 위 서식 버튼 줄 ---------- */
+.slbar.kb{position:fixed;left:0;right:0;top:auto;height:auto;min-height:50px;align-items:center;z-index:30;border-radius:0;border-width:1px 0 0;padding:6px 8px;box-shadow:0 -2px 10px var(--shadow)}
+body.sl-kb .sled{padding-bottom:calc(var(--kb,0px) + 64px)}
