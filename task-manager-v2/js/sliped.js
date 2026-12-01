@@ -5,7 +5,8 @@
 import { esc } from './util.js';
 import * as Blind from './blind.js';
 
-export const ed = { host: null, slipId: null, lines: [''], active: -1, ta: null, tokens: [], revealed: new Set(), last: null, onChange: null, onLeaveLine: null };
+// owner: 'slip'(쪽지) | 'memo'(보안메모, V8.5). blind: 블라인드(||…||) 사용 여부 — 보안메모는 이미 암호화되므로 끈다
+export const ed = { host: null, slipId: null, owner: 'slip', blind: true, lines: [''], active: -1, ta: null, tokens: [], revealed: new Set(), last: null, onChange: null, onLeaveLine: null };
 let infos = [];
 let locking = false;
 
@@ -62,11 +63,13 @@ function blindHtml(p) {
   if (p.type === 'wait') return '<span class="blind wait" title="다른 기기에서 암호화를 기다리는 중입니다"></span>';
   return '<span class="blind pend" title="아직 암호화되지 않았습니다. 보안 영역을 한 번 열면 암호화됩니다"></span>';
 }
-export function inlineHtml(text, { code = false } = {}) {
+export function inlineHtml(text, { code = false, blind = ed.blind } = {}) {
+  if (!blind) return code ? esc(text) : mdInline(text);
   return Blind.scan(text).map(p => (p.type === 'text' ? (code ? esc(p.text) : mdInline(p.text)) : blindHtml(p))).join('');
 }
-function lineHtml(i) {
-  const raw = ed.lines[i], f = infos[i];
+function lineHtml(i, lines = ed.lines, inf = infos, blind = ed.blind) {
+  const raw = lines[i], f = inf[i];
+  const inlineHtml = (t, o = {}) => inlineHtmlOf(t, { ...o, blind });
   const c = raw.slice(f.pl);
   let inner;
   switch (f.kind) {
@@ -79,6 +82,13 @@ function lineHtml(i) {
   }
   const ind = f.ind ? ` style="--ind:${f.ind}" data-d="${f.ind % 3}"` : '';
   return `<div class="sln k-${f.kind}${f.cb ? ' cb' : ''}" data-i="${i}"${ind}>${inner}</div>`;
+}
+const inlineHtmlOf = (t, o) => inlineHtml(t, o);
+// 읽기 전용으로 그리기 (보안메모 내용 보기 등). 편집기와 같은 모양
+export function renderHtml(text, { blind = false } = {}) {
+  const lines = String(text || '').split('\n');
+  const inf = analyze(lines);
+  return lines.map((_, i) => lineHtml(i, lines, inf, blind)).join('');
 }
 function paint() {
   if (!ed.host) return;
@@ -103,14 +113,17 @@ function paintKeep() {
 // ---------- 자리 표시 (편집 중인 줄의 암호문) ----------
 function toDisplay(raw) {
   const tokens = [];
+  if (!ed.blind) return { value: raw, tokens };
   const value = Blind.scan(raw).map(p => (p.type === 'tok' ? (tokens.push(p.tok), `||🔒${tokens.length}||`) : raw.slice(p.start, p.end))).join('');
   return { value, tokens };
 }
 function restore(disp) {
+  if (!ed.blind) return disp;
   return Blind.scan(disp).map(p => (p.type === 'ph' ? (ed.tokens[p.n - 1] ? `||!${ed.tokens[p.n - 1]}||` : '') : disp.slice(p.start, p.end))).join('');
 }
 // 원문 위치 → 입력칸 위치 (암호문이 자리 표시 ||🔒n||로 줄어든 만큼 당긴다. 🔒는 UTF-16 두 칸)
 function rawToDisp(raw, off) {
+  if (!ed.blind) return off;
   let d = 0, n = 0;
   for (const p of Blind.scan(raw)) {
     if (p.start >= off) break;
@@ -203,7 +216,7 @@ function repaintLine(i) {
 }
 async function lockLine(i) {
   const raw = ed.lines[i];
-  if (!Blind.canEncrypt() || !Blind.hasPending(raw)) return;
+  if (!ed.blind || !Blind.canEncrypt() || !Blind.hasPending(raw)) return;
   let r;
   try { r = await Blind.encryptBody(raw); } catch { return; }
   if (ed.lines[i] !== raw || ed.active === i || !r.changed) return;
@@ -302,7 +315,7 @@ function onInput() {
 // 커서가 밖에 있는 ||…|| 짝은 바로 암호화해 자리 표시로 바꾼다 (입력 중인 짝은 그대로 둔다)
 async function lockPairs() {
   const ta = ed.ta;
-  if (!ta || locking || !Blind.canEncrypt()) return;
+  if (!ta || locking || !ed.blind || !Blind.canEncrypt()) return;
   const v = ta.value, c = ta.selectionStart;
   const jobs = Blind.scan(v).filter(p => p.type === 'pend' && !(c > p.start && c < p.end));
   if (!jobs.length) return;
@@ -483,7 +496,8 @@ function onHostClick(e) {
   else activate(last, 'end');
 }
 
-export function mount(host, slip, { onChange, onLeaveLine } = {}) {
+export function mount(host, slip, { onChange, onLeaveLine, owner = 'slip', blind = true } = {}) {
+  ed.owner = owner; ed.blind = blind;
   if (ed.host && ed.host !== host) ed.host.removeEventListener('click', onHostClick);
   if (ed.host !== host) host.addEventListener('click', onHostClick);
   ed.host = host;
@@ -503,7 +517,7 @@ export function flush() {
 export function unmount() {
   const b = flush();
   if (ed.host) ed.host.removeEventListener('click', onHostClick);
-  ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null;
+  ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null; ed.owner = 'slip'; ed.blind = true;
   return b;
 }
 // 다른 기기에서 바뀐 본문 반영 (편집 중이 아닐 때만)

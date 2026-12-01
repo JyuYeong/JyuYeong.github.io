@@ -184,6 +184,8 @@ function linksHtml(p) {
     ${p.filed_at ? `<span class="slfiled">${ic('check')}이력으로 정리됨 ${md(S.kstDateOf(p.filed_at) || p.day)}<button type="button" class="lnk" data-act="sl-unfile">되돌리기</button></span>` : ''}`;
 }
 const BAR = [['b', '<b>B</b>', '굵게'], ['hl', '<span class="hlx">형</span>', '하이라이트'], ['s', '<s>S</s>', '취소선'], ['li', '•', '글머리'], ['ol', '1.', '번호'], ['out', '⇤', '내어쓰기 (Shift+Tab)'], ['in', '⇥', '들여쓰기 (Tab)'], ['q', '❝', '인용'], ['h', '<b>T</b>', '소주제 (줄 배경)'], ['code', '&lt;/&gt;', '인라인 코드'], ['codeblock', '{ }', '코드 블록'], ['blind', ic('lock'), '블라인드 (가려서 암호화)']];
+// 보안메모용(블라인드 없음, V8.5)
+export const BAR_MEMO = BAR.filter(([k]) => k !== 'blind').map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
 const barHtml = () => BAR.map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
 
 // views.js의 renderPage에서 부른다
@@ -231,6 +233,7 @@ function paintMain() {
   $('#slEh').innerHTML = headHtml(p);
   $('#slLinks').innerHTML = linksHtml(p);
   const host = $('#slEd');
+  if (Ed.ed.owner === 'memo' && Ed.ed.host?.isConnected) return; // 보안메모 편집 창이 편집기를 쓰는 중
   if (Ed.ed.host !== host || Ed.ed.slipId !== p.id) Ed.mount(host, p, { onChange: b => saveBody(p.id, b), onLeaveLine: onLeaveLine });
   else if (!Ed.isEditing() && Ed.body() !== p.body) Ed.setBody(p.body); // 다른 기기에서 바뀐 본문
 }
@@ -301,8 +304,13 @@ export function newSlip() {
   ui.day = today;
   openSlip(p.id);
 }
+// 편집기를 다른 곳(보안메모)에 빌려줄 때: 쪽지 편집 내용을 저장하고 내려놓는다 (V8.5)
+export function releaseEditor() {
+  if (Ed.ed.host && Ed.ed.owner === 'slip') { leaveSlip(); Ed.unmount(); }
+}
 // 다른 화면으로 갈 때 (views.js에서 부른다)
 export function leaveSlipsPage() {
+  if (Ed.ed.owner === 'memo') return; // 보안메모 편집 중이면 건드리지 않는다
   const bar = document.body.querySelector(':scope > #slBar');
   if (bar) { bar.remove(); document.body.classList.remove('sl-kb'); }
   if (Ed.ed.host) { leaveSlip(); Ed.unmount(); }
@@ -606,7 +614,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('click', e => { if (e.target.id === 'slDayIn') { try { e.target.showPicker(); } catch { /* 지원 안 함 */ } } });
 // 서식 버튼을 눌러도 입력칸 포커스를 잃지 않게
-document.addEventListener('mousedown', e => { if (e.target.closest('#slBar button')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('#slBar button, #vmBar button')) e.preventDefault(); });
 document.addEventListener('input', e => {
   if (e.target.id === 'slQ') { ui.q = e.target.value; paintSide(); }
   if (e.target.id === 'slDayIn' && e.target.value) { ui.day = e.target.value > S.todayKST() ? S.todayKST() : e.target.value; ui.target = null; paintSide(); }

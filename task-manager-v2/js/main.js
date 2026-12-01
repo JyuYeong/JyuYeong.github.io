@@ -596,8 +596,13 @@ dlg.addEventListener('submit', e => {
 });
 
 // ---------- 빠른 추가 ----------
+// V8.5: ">" 버튼(또는 Shift+Enter)은 만들고 바로 상세를 연다
+let quickDetail = false;
+$('#quickInput').addEventListener('keydown', e => { if (e.key === 'Enter' && e.shiftKey && !e.isComposing) { e.preventDefault(); quickDetail = true; $('#quick').requestSubmit(); } });
 $('#quick').addEventListener('submit', e => {
   e.preventDefault();
+  const detail = quickDetail || e.submitter?.value === 'detail';
+  quickDetail = false;
   const input = $('#quickInput');
   const title = input.value.trim();
   if (!title) return;
@@ -610,6 +615,13 @@ $('#quick').addEventListener('submit', e => {
   const t = S.createTask(doc(), { title, ...fields });
   input.value = '';
   persist(); renderSide(); renderList();
+  if (detail) {
+    st.ui.selectedId = t.id; renderPanel(); renderList();
+    input.blur();
+    // PC는 메모 칸으로 바로 (휴대폰은 키보드가 덮지 않게 포커스하지 않는다)
+    if (innerWidth >= 700) requestAnimationFrame(() => $('#f-memo')?.focus());
+    return;
+  }
   if (p.kind === 'list') $('#list').scrollTop = 0;
   else toast(`“${t.title}” 추가됨`, { act: 'open', id: t.id, label: '열기' });
 });

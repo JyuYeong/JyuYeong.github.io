@@ -6,8 +6,9 @@ import * as Vault from './vault.js';
 import { V } from './vault.js';
 import { PW_MIN, pwError, isPin } from './vcrypto.js';
 import * as Bio from './bio.js';
-import { renderMd } from './md.js';
-import { mdBarHtml } from './logs.js';
+import * as Ed from './sliped.js';
+import { releaseEditor, BAR_MEMO } from './slips.js';
+import { renderList } from './render.js';
 
 const IDLE_MS = 5 * 60 * 1000;
 export const vu = { returnTo: null, tab: 'work', open: new Set(), revealed: new Set(), q: '', hl: null, gate: null, msg: '', busy: false, recovery: null, syncInfo: () => ({}) };
@@ -122,7 +123,7 @@ function memoRowHtml(m, { compact = false } = {}) {
     <div class="vmh"><button type="button" class="tt" data-act="v-reveal" data-key="${m.id}:memo" aria-expanded="${open}">${ic(open ? 'chev' : 'chevR', '', 'car')}${ic('lock', '', 'tfi')}<span class="tn">${esc(m.title)}</span></button>
       <span class="vlbs">${m.label_ids.map(labelById).filter(Boolean).map(l => `<span class="vlb own">${dot(l)}${esc(l.name)}</span>`).join('')}</span>
       ${compact ? '' : `<button type="button" class="icbtn xs" data-act="v-edit-memo" data-id="${m.id}" aria-label="${esc(m.title)} 편집">${ic('edit')}</button>`}</div>
-    ${open ? `<div class="vmb md">${m.body ? renderMd(m.body) : '<span class="tv none">내용 없음</span>'}</div>` : ''}</div>`;
+    ${open ? `<div class="vmb sled static">${m.body ? Ed.renderHtml(m.body) : '<span class="tv none">내용 없음</span>'}</div>` : ''}</div>`;
 }
 function searchHtml() {
   const r = Vault.searchVault(vu.q);
@@ -221,12 +222,21 @@ function memoDialog(id = null) {
   vu.memoLabels = m ? [...m.label_ids] : [];
   openDlg('vmemo', m ? '보안메모 편집' : '보안메모 추가', `<form id="vMemoForm" data-id="${id || ''}" autocomplete="off" class="vform">
     <label class="fl" for="vmTitle">제목</label><input class="in" id="vmTitle" maxlength="120" value="${esc(m?.title || '')}" required>
-    <label class="fl" for="vmBody">내용</label>${mdBarHtml()}<textarea class="in mdin" id="vmBody" rows="8" maxlength="50000" spellcheck="false" placeholder="마크다운 사용 가능 (## 제목, **굵게**, - 글머리, 1. 번호, > 인용, &#96;코드&#96;, &#96;&#96;&#96; 코드 블록)">${esc(m?.body || '')}</textarea>
-    <div class="md mdprev" hidden></div>
+    <span class="fl">내용</span><div class="sled vmed" id="vmEd" aria-label="보안메모 내용"></div>
+    <div class="slbar vmbar" id="vmBar" role="toolbar" aria-label="서식">${BAR_MEMO}</div>
     <span class="fl">라벨</span><button type="button" class="pv" id="vmLabels" data-act="v-memo-labels">${memoLabelsHtml()}</button>
     <div class="btns">${m ? `<button type="button" class="btn danger" data-act="v-del-memo" data-id="${m.id}">삭제</button>` : ''}<button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">저장</button></div></form>`);
-  $('#vmTitle').focus();
+  // V8.5: 쪽지와 같은 편집기 (커서 줄만 문법 표시). 쪽지 편집기를 쓰고 있었으면 저장하고 빌려온다
+  releaseEditor();
+  Ed.mount($('#vmEd'), { id: 'memo:' + (id || 'new'), body: m?.body || '' }, { owner: 'memo', blind: false });
+  if (m) $('#vmTitle').focus(); else $('#vmTitle').focus();
 }
+// 보안메모 창이 닫히면 편집기를 내려놓고, 쪽지 화면이면 쪽지 편집기를 다시 붙인다
+dlg.addEventListener('close', () => {
+  if (Ed.ed.owner !== 'memo' || dlg.open) return;
+  Ed.unmount();
+  if (st.ui.page.kind === 'slips') renderList();
+});
 const memoLabelsHtml = () => (vu.memoLabels.length ? vu.memoLabels.map(labelById).filter(Boolean).map(l => `<span class="lb">${dot(l)}<span class="t">${esc(l.name)}</span></span>`).join('') : '<span class="ph0">라벨 없음 · 선택</span>');
 function labelMenu(anchor, getOn, toggle, locked = []) {
   openMenu(anchor, () => {
@@ -457,7 +467,9 @@ document.addEventListener('submit', async e => {
     save(); dlg.close(); refresh();
     toast(`폴더 ${tids.length}개에 항목 ${r.added}개를 넣었습니다${r.skipped ? ` (같은 key ${r.skipped}개 건너뜀)` : ''}`);
   } else if (f.id === 'vMemoForm') {
-    const r = Vault.saveMemo(f.dataset.id || null, { title: val('#vmTitle'), body: val('#vmBody'), label_ids: vu.memoLabels });
+    const body = Ed.ed.owner === 'memo' ? Ed.flush() || '' : '';
+    if (body.length > 50000) { toast('내용이 너무 깁니다 (50,000자 이하)'); return; }
+    const r = Vault.saveMemo(f.dataset.id || null, { title: val('#vmTitle'), body: body.replace(/\s+$/, ''), label_ids: vu.memoLabels });
     if (r.error) { toast(r.error); return; }
     vu.hl = r.memo.id; save(); dlg.close(); refresh();
   } else if (f.id === 'vPinChange') {
