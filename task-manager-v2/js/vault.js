@@ -156,6 +156,8 @@ export const decrypt = blob => C.decryptDoc(V.dek, blob);
 export const encrypt = doc => C.encryptDoc(V.dek, doc, V.meta.vault_id);
 
 // ---------- 업무 트리 ----------
+// V8.7: 항목(field)에 보안메모 연결 — memo_ids: ['S-…'] (값과 함께, 또는 값 없이 링크만)
+const cleanMemoIds = ids => [...new Set((Array.isArray(ids) ? ids : []).filter(x => typeof x === 'string' && /^S-/.test(x)))].slice(0, 20);
 // 노드: { id: 'W-…', parent_id, type: 'folder' | 'field', name, value, masked, label_ids, … }
 const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 const nodes = () => live(V.doc?.nodes);
@@ -189,7 +191,7 @@ export function createNode(parentId, type, fields = {}) {
   if (nameTaken(parentId, type, name)) return { error: type === 'folder' ? '같은 이름의 폴더가 이미 있습니다' : '같은 key가 이미 있습니다' };
   const ts = nowIso();
   const node = { id: uniqueId('W-', V.doc.nodes), parent_id: parentId || null, type, name, label_ids: [], created_at: ts, updated_at: ts, deleted_at: null };
-  if (type === 'field') { node.value = String(fields.value ?? ''); node.masked = fields.masked === true; } // 가리기는 기본 해제
+  if (type === 'field') { node.value = String(fields.value ?? ''); node.masked = fields.masked === true; node.memo_ids = cleanMemoIds(fields.memo_ids); } // 가리기는 기본 해제
   V.doc.nodes.push(node);
   return { node };
 }
@@ -203,6 +205,7 @@ export function updateNode(node, patch) {
   }
   if ('value' in next) next.value = String(next.value ?? '');
   if ('masked' in next) next.masked = !!next.masked;
+  if ('memo_ids' in next) next.memo_ids = cleanMemoIds(next.memo_ids);
   Object.assign(node, next, { updated_at: nowIso() });
   return { node };
 }
@@ -289,7 +292,7 @@ export function copyFields(fieldIds, targetIds, { withValues = false } = {}) {
     if (!nodeById(tid)) continue;
     for (const f of src) {
       if (f.parent_id === tid) { skipped++; continue; }
-      const r = createNode(tid, 'field', { name: f.name, value: withValues ? f.value : '', masked: f.masked });
+      const r = createNode(tid, 'field', { name: f.name, value: withValues ? f.value : '', masked: f.masked, memo_ids: withValues ? f.memo_ids : [] });
       if (r.error) skipped++; else added++;
     }
   }
@@ -337,6 +340,9 @@ export function saveMemo(id, { title, body, label_ids }) {
   return { memo: m };
 }
 export function deleteMemo(m) { m.deleted_at = nowIso(); m.updated_at = m.deleted_at; }
+// 이 메모를 연결한 업무 정보 항목 (경로와 함께)
+export const fieldsLinking = memoId => nodes().filter(n => n.type === 'field' && (n.memo_ids || []).includes(memoId))
+  .map(n => ({ node: n, path: pathOf(n.id) })).sort((a, b) => cmpText(a.path.map(p => p.name).join('/'), b.path.map(p => p.name).join('/')));
 export const memosWithLabel = labelId => memos().filter(m => m.label_ids.includes(labelId));
 
 // ---------- 검색 (보안 영역 안에서만) ----------

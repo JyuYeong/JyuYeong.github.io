@@ -14,26 +14,35 @@ let locking = false;
 const FENCE_RE = /^\s*```/;
 const UL_RE = /^(\s*)([-*+])\s(\[[ xX]\]\s)?(.*)$/;
 const OL_RE = /^(\s*)(\d+)([.)])\s(.*)$/;
-const Q_RE = /^>\s?(.*)$/;
+const Q_RE = /^(\s*)>\s?(.*)$/; // V8.9: 들여 쓴 인용도
 const H_RE = /^(#{1,4})\s+(.*)$/;
 const HR_RE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 // 줄 앞 기호 (서식 버튼·Enter 이어 쓰기용)
 const PFX_RE = /^(\s*)(?:([-*+])\s(?:\[[ xX]\]\s)?|(\d+)([.)])\s|>\s?|#{1,4}\s+)/;
+// V8.9: 코드 블록은 여는 ``` 줄의 들여쓰기를 블록 전체에 적용하고(줄마다 그만큼 걷어 내 그린다), blk 번호로 묶는다
+//       (커서가 그 블록 안에 있을 때만 ``` 줄이 글자로 보이고, 밖이면 코드 상자의 위·아래 테두리로만 보인다)
+const leadOf = raw => raw.match(/^\s*/)[0].replace(/\t/g, '  ').length;
 function analyze(lines) {
-  let code = false;
+  let code = null, blk = 0;
   return lines.map(raw => {
-    if (FENCE_RE.test(raw)) { code = !code; return { kind: 'fence', pl: 0 }; }
-    if (code) return { kind: 'code', pl: 0 };
+    if (FENCE_RE.test(raw)) {
+      if (!code) { const lead = leadOf(raw); code = { lead, ind: Math.floor(lead / 2), blk: ++blk }; return { kind: 'fence', pl: 0, ind: code.ind, blk: code.blk, open: true, lang: raw.trim().slice(3).trim() }; }
+      const c = code; code = null;
+      return { kind: 'fence', pl: 0, ind: c.ind, blk: c.blk, open: false };
+    }
+    if (code) return { kind: 'code', pl: Math.min(code.lead, leadOf(raw)), ind: code.ind, blk: code.blk };
     if (!raw.trim()) return { kind: 'empty', pl: 0 };
     let m;
     if ((m = raw.match(H_RE))) return { kind: 'h', pl: raw.length - m[2].length };
     if (HR_RE.test(raw)) return { kind: 'hr', pl: raw.length };
     if ((m = raw.match(UL_RE))) return { kind: 'ul', pl: raw.length - m[4].length, ind: Math.floor(m[1].replace(/\t/g, '  ').length / 2), cb: m[3] ? (/[xX]/.test(m[3]) ? 'on' : 'off') : '' };
     if ((m = raw.match(OL_RE))) return { kind: 'ol', pl: raw.length - m[4].length, ind: Math.floor(m[1].replace(/\t/g, '  ').length / 2), num: m[2] + m[3] };
-    if ((m = raw.match(Q_RE))) return { kind: 'q', pl: raw.length - m[1].length };
+    if ((m = raw.match(Q_RE))) return { kind: 'q', pl: raw.length - m[2].length, ind: Math.floor(m[1].replace(/\t/g, '  ').length / 2) };
     return { kind: 'p', pl: 0 };
   });
 }
+// 편집 중인 줄이 들어 있는 코드 블록 번호 (없으면 0)
+const activeBlk = () => (ed.active >= 0 ? infos[ed.active]?.blk || 0 : 0);
 
 // ---------- 그리기 ----------
 // 인라인 서식: 코드 → 링크 → 굵게 → 하이라이트 → 취소선 → 기울임 (원문 HTML은 모두 이스케이프)
@@ -73,8 +82,12 @@ function lineHtml(i, lines = ed.lines, inf = infos, blind = ed.blind) {
   const c = raw.slice(f.pl);
   let inner;
   switch (f.kind) {
-    case 'fence': inner = `<span class="slt">${esc(raw)}</span>`; break;
-    case 'code': inner = `<span class="slt">${inlineHtml(raw, { code: true }) || '​'}</span>`; break;
+    case 'fence': { // 블록 밖이면 기호를 숨기고 상자 테두리만 (여는 줄에 언어 이름이 있으면 작게)
+      const show = lines === ed.lines && f.blk === activeBlk();
+      if (!show) return `<div class="sln k-fence fold ${f.open ? 'fo' : 'fc'}" data-i="${i}"${f.ind ? ` style="--ind:${f.ind}"` : ''}><span class="slt">${f.lang ? esc(f.lang) : ''}</span></div>`;
+      inner = `<span class="slt">${esc(raw.slice(Math.min(leadOf(raw), (f.ind || 0) * 2)))}</span>`; break;
+    }
+    case 'code': inner = `<span class="slt">${inlineHtml(c, { code: true }) || '​'}</span>`; break;
     case 'hr': case 'empty': inner = '<span class="slt"></span>'; break;
     case 'ol': inner = `<span class="slb">${esc(f.num)}</span><span class="slt">${inlineHtml(c)}</span>`; break;
     case 'ul': inner = `${f.cb ? `<span class="slbox${f.cb === 'on' ? ' on' : ''}" aria-hidden="true"></span>` : ''}<span class="slt">${inlineHtml(c)}</span>`; break;
@@ -94,6 +107,21 @@ function paint() {
   if (!ed.host) return;
   infos = analyze(ed.lines);
   ed.host.innerHTML = ed.lines.map((_, i) => lineHtml(i)).join('');
+  shownBlk = activeBlk();
+}
+// 커서가 다른 코드 블록으로 들어가거나 나오면 ``` 줄만 다시 그린다
+let shownBlk = 0;
+function refreshFences() {
+  if (!ed.host) return;
+  const b = activeBlk();
+  if (b === shownBlk) return;
+  shownBlk = b;
+  ed.host.querySelectorAll('.sln.k-fence').forEach(el => {
+    const i = +el.dataset.i;
+    if (i === ed.active || !infos[i]) return;
+    const t = document.createElement('div'); t.innerHTML = lineHtml(i);
+    el.replaceWith(t.firstElementChild);
+  });
 }
 export function rerender() {
   if (!ed.host) return;
@@ -179,6 +207,7 @@ export function activate(i, at = 'end') {
   ta.focus({ preventScroll: true });
   setCaret(at);
   ta.scrollIntoView({ block: 'nearest' });
+  refreshFences();
 }
 function setCaret(at) {
   const ta = ed.ta;
@@ -201,6 +230,7 @@ export function commit(repaint = true) {
   ed.ta = null; ed.active = -1; ed.tokens = [];
   if (repaint) paint();
   else { infos = analyze(ed.lines); const box = ta.parentElement; if (box?.isConnected) { const t = document.createElement('div'); t.innerHTML = lineHtml(i); box.replaceWith(t.firstElementChild); } }
+  if (repaint) refreshFences(); else setTimeout(() => { if (!ed.ta) refreshFences(); }, 0);
   if (changed) emit();
   lockLine(i);
   ed.onLeaveLine?.(raw);
@@ -249,7 +279,8 @@ function split(value, pos) {
     if (m && pos >= m[0].length) {
       const isEmpty = !before.slice(m[0].length).trim() && !after.trim();
       const um = value.match(UL_RE), om = value.match(OL_RE);
-      if (isEmpty && (um || om || /^>/.test(value))) { // 기호만 있는 줄 → 기호 지우기
+      const qm = value.match(/^(\s*)>\s?/);
+      if (isEmpty && (um || om || qm)) { // 기호만 있는 줄 → 기호 지우기
         ed.lines[i] = '';
         ed.ta.value = ''; ed.tokens = [];
         kindClass(); grow(ed.ta); emit();
@@ -257,7 +288,7 @@ function split(value, pos) {
       }
       if (um) cont = um[1] + um[2] + ' ' + (um[3] ? '[ ] ' : '');
       else if (om) cont = om[1] + (+om[2] + 1) + om[3] + ' ';
-      else if (/^>/.test(value)) cont = '> ';
+      else if (qm) cont = qm[1] + '> ';
     }
   }
   const lines = [...ed.lines];
@@ -357,7 +388,7 @@ function bindTa(ta) {
   });
   ta.addEventListener('keydown', e => {
     // Tab은 한글 조합 중에도 처리한다 (조합 중이면 key가 'Process'일 수 있어 code로 본다)
-    if ((e.key === 'Tab' || e.code === 'Tab') && !e.altKey && !e.ctrlKey && !e.metaKey && (UL_RE.test(ta.value) || OL_RE.test(ta.value))) {
+    if ((e.key === 'Tab' || e.code === 'Tab') && !e.altKey && !e.ctrlKey && !e.metaKey && canIndent(ta.value)) {
       e.preventDefault();
       const dir = e.shiftKey ? -1 : 1;
       if (e.isComposing || e.keyCode === 229) setTimeout(() => indent(dir), 0); else indent(dir);
@@ -390,22 +421,33 @@ function bindTa(ta) {
 
 // ---------- 들여쓰기 (글머리·번호 줄) ----------
 const MAX_IND = 6;
+// V8.9: 인용 줄도 들여 쓸 수 있고, ``` 줄에서 들여 쓰면 코드 블록 전체(여는 줄~닫는 줄)가 함께 움직인다
+const canIndent = v => UL_RE.test(v) || OL_RE.test(v) || Q_RE.test(v) || FENCE_RE.test(v);
+const shiftLine = (v, dir) => (dir > 0 ? '  ' + v : v.slice(Math.min(2, v.match(/^ */)[0].length)));
 export function indent(dir) {
   if (!ed.host) return false;
   if (!ed.ta) activate(ed.lines.length - 1, 'end');
   const ta = ed.ta;
   if (!ta) return false;
   const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
-  if (!UL_RE.test(v) && !OL_RE.test(v)) return false;
+  if (!canIndent(v)) return false;
   const lead = v.match(/^ */)[0].length;
-  if (dir > 0) {
-    if (lead >= MAX_IND * 2) return false;
-    ta.value = '  ' + v; ta.setSelectionRange(a + 2, b + 2);
-  } else {
-    const k = Math.min(2, lead);
-    if (!k) return false;
-    ta.value = v.slice(k); ta.setSelectionRange(Math.max(0, a - k), Math.max(0, b - k));
+  if (dir > 0 && lead >= MAX_IND * 2) return false;
+  if (dir < 0 && !lead) return false;
+  if (FENCE_RE.test(v)) { // 코드 블록 통째로
+    const i = ed.active;
+    const f = infos[i] || {};
+    const lines = [...ed.lines];
+    lines[i] = restore(v);
+    let s0 = i, e0 = i;
+    for (let k = 0; k < lines.length; k++) if (k !== i && infos[k]?.blk && infos[k].blk === f.blk) { s0 = Math.min(s0, k); e0 = Math.max(e0, k); }
+    for (let k = s0; k <= e0; k++) lines[k] = shiftLine(lines[k], dir);
+    const nd = dir > 0 ? 2 : -Math.min(2, lead);
+    replaceLines(lines, i, { disp: Math.max(0, a + nd) });
+    return true;
   }
+  if (dir > 0) { ta.value = '  ' + v; ta.setSelectionRange(a + 2, b + 2); }
+  else { const k = Math.min(2, lead); ta.value = v.slice(k); ta.setSelectionRange(Math.max(0, a - k), Math.max(0, b - k)); }
   ta.focus();
   onInput();
   return true;

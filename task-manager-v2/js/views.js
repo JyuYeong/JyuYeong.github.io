@@ -4,11 +4,11 @@ import * as S from './store.js';
 import { st, liveTasks, taskById, STATUS_LABEL } from './state.js';
 import { $, esc, ic, stIcon } from './util.js';
 import { renderMd } from './md.js';
-import { dayLabel, scopeBtns } from './logs.js';
+import { dayLabel, scopeBtns, kindBadge, planDoneBtn } from './logs.js';
 import { vaultPageHtml, vaultLabelSection } from './vaultui.js';
 import { renderToday } from './today.js';
 import { renderSlips, leaveSlipsPage } from './slips.js';
-import { reviewBadge, lastWorkHtml } from './render.js';
+import { reviewBadge, lastWorkHtml, planBadge } from './render.js';
 
 const doc = () => st.doc;
 const BUCKETS = [['all', '전체'], ['todo', '대기'], ['in_progress', '진행 중'], ['delayed', '지연 중'], ['review', '확인 대기'], ['done', '완료'], ['canceled', '취소']];
@@ -37,7 +37,7 @@ function taskRow(t, now, { showLabels = true, topicsOf = null } = {}) {
   const lw = !S.isFin(t) && !S.isReview(t) ? lastWorkHtml(t, now.date) : '';
   const tps = topicsOf ? S.taskTopics(doc(), t).filter(g => g.label_id === topicsOf) : [];
   return `<article class="trow${S.isFin(t) ? ' fin' : ''}" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
-    ${stIcon(S.iconStatus(t, now))}<span class="ub u-${t.urgency}" title="긴급도 ${esc({ urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' }[t.urgency] || '')}">${({ urgent: 'U', high: 'H', medium: 'M', low: 'L' })[t.urgency] || ''}</span><span class="tt">${esc(t.title)}</span>
+    ${stIcon(S.iconStatus(t, now))}<span class="ub u-${t.urgency}" title="긴급도 ${esc({ urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' }[t.urgency] || '')}">${({ urgent: 'U', high: 'H', medium: 'M', low: 'L' })[t.urgency] || ''}</span>${planBadge(t, now.date)}<span class="tt">${esc(t.title)}</span>
     ${tps.length ? `<span class="tps">${tps.map(g => `<span class="tpg${g.archived ? ' arch' : ''}" title="주제: ${esc(g.name)}">${ic('tag')}${esc(g.name)}</span>`).join('')}</span>` : ''}
     ${reviewBadge(t, now.date)}
     ${showLabels ? `<span class="tl3">${ls.map(dot).join('')}</span>` : ''}
@@ -58,8 +58,8 @@ function logsFeed(tasks, limit, { labelIds = [], topicIds = [] } = {}) {
   for (const l of logs.slice(0, shown)) {
     if (l.work_date !== cur) { cur = l.work_date; html += `<div class="tld"><span>${dayLabel(cur)}</span></div>`; }
     const ts = l.task_ids.map(taskById).filter(Boolean);
-    const ev = S.logKind(l) === 'event';
-    html += `<article class="tle${ev ? ' ev' : ''}" id="flog-${l.id}"><div class="tlm lk2">${ev ? '<span class="kb ev">발생</span>' : ''}${scopeBtns(l)}${ts.map(t => `<button type="button" data-act="open" data-id="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')}<button type="button" class="icbtn xs" data-act="feed-log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div><div class="md">${renderMd(l.body)}</div></article>`;
+    const k = S.logKind(l);
+    html += `<article class="tle${k === 'event' ? ' ev' : k === 'plan' ? ` pl${S.planDone(l) ? ' done' : ''}` : ''}" id="flog-${l.id}"><div class="tlm lk2">${kindBadge(l)}${scopeBtns(l)}${ts.map(t => `<button type="button" data-act="open" data-id="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')}<button type="button" class="icbtn xs" data-act="feed-log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div><div class="md">${renderMd(l.body)}</div>${planDoneBtn(l)}</article>`;
   }
   return `<div class="tl">${html}</div>${logs.length > shown ? `<p class="hint fmore">최근 ${shown}건 표시 (전체 ${logs.length}건) <button type="button" class="lnk" data-act="feed-more">더 보기</button></p>` : ''}`;
 }
@@ -73,8 +73,8 @@ function dashHtml() {
   const all = liveTasks();
   const total = S.statusCounts(all, now);
   const week = S.addDays(now.date, -6);
-  const recent = st.logs.logs.filter(l => !l.deleted_at && l.work_date >= week);
-  const logs7 = recent.filter(l => S.logKind(l) === 'work').length, ev7 = recent.length - logs7;
+  const recent = st.logs.logs.filter(l => !l.deleted_at && l.work_date >= week && l.work_date <= now.date);
+  const logs7 = recent.filter(l => S.logKind(l) === 'work').length, ev7 = recent.filter(l => S.logKind(l) === 'event').length;
   const stale = all.filter(t => !S.isFin(t) && t.status === 'in_progress')
     .map(t => ({ t, last: S.lastActivity(t) || S.kstDateOf(t.created_at) }))
     .filter(x => S.dayDiff(x.last, now.date) >= STALE_DAYS)
@@ -94,7 +94,7 @@ function dashHtml() {
     <button type="button" class="kpi" data-act="go-list" data-scope="all" data-st="in_progress"><b>${total.in_progress}</b>진행 중</button>
     <button type="button" class="kpi warn" data-act="go-list" data-scope="all" data-st="delayed"${total.delayed ? '' : ' disabled'}><b>${total.delayed}</b>지연 중</button>
     <a class="kpi${stale.length ? ' warn' : ''}" href="#stale"><b>${stale.length}</b>${STALE_DAYS}일+ 손 안 댐</a>
-    <div class="kpi"><b>${logs7}</b>최근 7일 작업${ev7 ? ` · 발생 ${ev7}` : ''}</div>
+    <div class="kpi"><b>${logs7}</b>최근 7일 작업${ev7 ? ` · 이벤트 ${ev7}` : ''}</div>
   </div>
   <section class="pgs"><h3>라벨별 현황</h3>
     ${labels.length || none.length ? `<div class="tblw"><table class="dtbl"><thead><tr><th scope="col">라벨</th>${BUCKETS.map(([, l]) => `<th scope="col">${l}</th>`).join('')}</tr></thead>

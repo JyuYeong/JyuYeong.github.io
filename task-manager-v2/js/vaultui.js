@@ -87,13 +87,37 @@ function fieldRowHtml(x, d, indent) {
   const full = vu.revealed.has(x.id + ':full');
   const lines = (x.value || '').split('\n');
   let val;
-  if (!x.value) val = '<span class="tv none">값 없음</span>';
+  const links = memoLinksHtml(x);
+  if (!x.value) val = links ? '<span class="tv"></span>' : '<span class="tv none">값 없음</span>';
   else if (!shown) val = `<button type="button" class="tv tm" data-act="v-reveal" data-key="${key}" aria-label="${esc(x.name)} 눌러서 보기">••••••</button>`;
   else if (lines.length > 1 && !full) val = `<button type="button" class="tv tmore" data-act="v-full" data-id="${x.id}" title="전체 보기">${esc(lines[0])}<small> …(+${lines.length - 1}줄)</small></button>`;
   else val = `<span class="tv${lines.length > 1 ? ' multi' : ''}">${esc(x.value)}</span>`;
   const hide = x.masked && shown && x.value ? `<button type="button" class="icbtn xs" data-act="v-reveal" data-key="${key}" aria-label="${esc(x.name)} 가리기">${ic('eyeOff')}</button>` : '';
-  return `<div class="tr tfld${vu.hl === x.id ? ' hl' : ''}" role="treeitem" aria-level="${d + 1}" id="vn-${x.id}">${indent}<span class="tsp"></span><span class="tk" title="${esc(x.name)}">${x.masked ? ic('lock', '', 'kl') : ''}${esc(x.name)}</span><span class="tsep">:</span>${val}${hide}
+  return `<div class="tr tfld${vu.hl === x.id ? ' hl' : ''}" role="treeitem" aria-level="${d + 1}" id="vn-${x.id}">${indent}<span class="tsp"></span><span class="tk" title="${esc(x.name)}">${x.masked ? ic('lock', '', 'kl') : ''}${esc(x.name)}</span><span class="tsep">:</span>${val}${hide}${links}
     <button type="button" class="icbtn xs" data-act="v-edit-field" data-id="${x.id}" aria-label="${esc(x.name)} 편집">${ic('edit')}</button></div>`;
+}
+// V8.7: 항목에 연결한 보안메모 칩 (누르면 그 자리에서 메모 보기)
+function memoLinksHtml(x) {
+  const ids = x.memo_ids || [];
+  if (!ids.length) return '';
+  return `<span class="vmls">${ids.map(mid => { const m = Vault.memoById(mid); return m
+    ? `<button type="button" class="vml" data-act="v-memo-view" data-id="${m.id}" title="보안메모 ‘${esc(m.title)}’ 보기">${ic('link')}<span class="t">${esc(m.title)}</span></button>`
+    : `<span class="vml gone" title="연결한 보안메모가 삭제되었습니다">${ic('link')}<span class="t">삭제된 메모</span></span>`; }).join('')}</span>`;
+}
+const fieldPath = path => path.map(p => esc(p.name)).join(' › ');
+function backLinksHtml(memoId, cls = '') {
+  const ls = Vault.fieldsLinking(memoId);
+  if (!ls.length) return '';
+  return `<div class="vbls ${cls}"><span class="h">${ic('link')}연결한 업무 정보</span>${ls.map(({ node, path }) => `<button type="button" class="lnk" data-act="v-goto-field" data-id="${node.id}">${fieldPath(path)}</button>`).join('')}</div>`;
+}
+// 보안메모 보기 창 (업무 정보 항목의 링크에서 열림). 닫으면 원래 화면 그대로
+function memoView(id) {
+  const m = Vault.memoById(id);
+  if (!m) { toast('보안메모가 없습니다 (삭제됨)'); return; }
+  openDlg('vmview', m.title, `<div class="vmb sled static vmv">${m.body ? Ed.renderHtml(m.body) : '<span class="tv none">내용 없음</span>'}</div>
+    ${m.label_ids.length ? `<div class="vlbs">${m.label_ids.map(labelById).filter(Boolean).map(l => `<span class="vlb own">${dot(l)}${esc(l.name)}</span>`).join('')}</div>` : ''}
+    ${backLinksHtml(m.id)}
+    <div class="btns"><button type="button" class="btn" data-act="v-edit-memo" data-id="${m.id}">${ic('edit')}편집</button><button type="button" class="btn primary" data-act="close-dlg">닫기</button></div>`);
 }
 // rootId를 주면 그 폴더부터 (라벨 보기용), 아니면 최상위부터
 export function treeHtml(rootId = null, { compact = false } = {}) {
@@ -123,7 +147,7 @@ function memoRowHtml(m, { compact = false } = {}) {
     <div class="vmh"><button type="button" class="tt" data-act="v-reveal" data-key="${m.id}:memo" aria-expanded="${open}">${ic(open ? 'chev' : 'chevR', '', 'car')}${ic('lock', '', 'tfi')}<span class="tn">${esc(m.title)}</span></button>
       <span class="vlbs">${m.label_ids.map(labelById).filter(Boolean).map(l => `<span class="vlb own">${dot(l)}${esc(l.name)}</span>`).join('')}</span>
       ${compact ? '' : `<button type="button" class="icbtn xs" data-act="v-edit-memo" data-id="${m.id}" aria-label="${esc(m.title)} 편집">${ic('edit')}</button>`}</div>
-    ${open ? `<div class="vmb sled static">${m.body ? Ed.renderHtml(m.body) : '<span class="tv none">내용 없음</span>'}</div>` : ''}</div>`;
+    ${open ? `<div class="vmb sled static">${m.body ? Ed.renderHtml(m.body) : '<span class="tv none">내용 없음</span>'}</div>${compact ? '' : backLinksHtml(m.id, 'inrow')}` : ''}</div>`;
 }
 function searchHtml() {
   const r = Vault.searchVault(vu.q);
@@ -169,6 +193,7 @@ export function vaultLabelSection(labelId) {
 function fieldDialog({ id = null, parent = null, name = '', value = '', masked = false } = {}) {
   const n = id ? Vault.nodeById(id) : null;
   if (n) ({ name, value, masked } = n), parent = n.parent_id;
+  vu.fieldMemos = n ? [...(n.memo_ids || [])] : [];
   const where = ['업무 정보', ...Vault.pathOf(parent).map(p => p.name)].join(' › ');
   const rows = Math.min(10, Math.max(2, (value.match(/\n/g) || []).length + 1));
   openDlg('vfield', n ? '항목 편집' : '항목 추가', `<form id="vFieldForm" data-id="${id || ''}" data-parent="${parent || ''}" autocomplete="off" class="vform">
@@ -176,9 +201,15 @@ function fieldDialog({ id = null, parent = null, name = '', value = '', masked =
     <label class="fl" for="vfKey">key</label><input class="in" id="vfKey" maxlength="100" value="${esc(name)}" autocapitalize="off" spellcheck="false" placeholder="예: ID, PW, IP, privateKey" enterkeyhint="next" required>
     <label class="fl" for="vfVal">값</label><textarea class="in mono" id="vfVal" rows="${rows}" maxlength="20000" spellcheck="false" autocapitalize="off">${esc(value)}</textarea>
     <label class="ck"><input type="checkbox" id="vfMask"${masked ? ' checked' : ''}> 값 가리기 (눌러야 보이고, 검색에서 빠짐)</label>
+    <span class="fl">보안메모 연결</span><div class="vfms" id="vfMemos">${fieldMemosHtml()}</div>
     <div class="btns">${n ? `<button type="button" class="btn" data-act="v-move" data-id="${n.id}">이동</button><button type="button" class="btn danger" data-act="v-del-node" data-id="${n.id}">삭제</button>` : `<button type="submit" class="btn" name="more" value="1">계속 추가</button>`}<button type="submit" class="btn primary">저장</button></div>
   </form>`);
   $(n ? '#vfVal' : '#vfKey').focus();
+}
+function fieldMemosHtml() {
+  const chips = vu.fieldMemos.map(mid => { const m = Vault.memoById(mid);
+    return `<span class="vml${m ? '' : ' gone'}">${ic('link')}<span class="t">${m ? esc(m.title) : '삭제된 메모'}</span><button type="button" class="x" data-act="v-fmemo-del" data-id="${esc(mid)}" aria-label="연결 해제">${ic('x')}</button></span>`; }).join('');
+  return `${chips}<button type="button" class="btn xs" data-act="v-fmemo-add" aria-haspopup="menu">${ic('plus')}메모 연결</button>`;
 }
 const FOLDER_HINT = '한 줄에 하나씩(또는 쉼표로 나눠) 쓰면 여러 폴더를 한 번에 만듭니다. /로 이어 쓰면 여러 단계. 이미 있는 폴더는 그대로 씁니다';
 function folderPrompt(parentId, renameId = null) {
@@ -429,14 +460,14 @@ document.addEventListener('submit', async e => {
     });
   } else if (f.id === 'vFieldForm') {
     const id = f.dataset.id || null, parent = f.dataset.parent || null;
-    const patch = { name: val('#vfKey'), value: val('#vfVal'), masked: $('#vfMask').checked };
+    const patch = { name: val('#vfKey'), value: val('#vfVal'), masked: $('#vfMask').checked, memo_ids: vu.fieldMemos || [] };
     const r = id ? Vault.updateNode(Vault.nodeById(id), patch) : Vault.createNode(parent, 'field', patch);
     if (r.error) { toast(r.error); $('#vfKey').focus(); return; }
     save();
     if (parent) vu.open.add(parent);
     vu.hl = r.node.id;
     if (e.submitter?.name === 'more') { // 계속 추가: key·값을 비우고 가리기는 다시 해제 (가릴 값은 나중에 골라서)
-      $('#vfKey').value = ''; $('#vfVal').value = ''; $('#vfMask').checked = false; $('#vfKey').focus();
+      $('#vfKey').value = ''; $('#vfVal').value = ''; $('#vfMask').checked = false; vu.fieldMemos = []; $('#vfMemos').innerHTML = fieldMemosHtml(); $('#vfKey').focus();
       toast(`‘${r.node.name}’ 저장됨`); refresh(); return;
     }
     dlg.close(); refresh();
@@ -551,10 +582,28 @@ document.addEventListener('click', async e => {
       save(); dlg.close(); revealIn(n.id);
       break;
     }
+    case 'v-memo-view': memoView(id); break;
+    case 'v-goto-field': {
+      if (dlg.open && dlg.dataset.kind === 'vmview') dlg.close();
+      if (!isVaultPage()) { vu.returnTo = null; st.ui.page = { kind: 'vault', id: null }; }
+      vu.tab = 'work'; revealIn(id);
+      break;
+    }
+    case 'v-fmemo-del': vu.fieldMemos = vu.fieldMemos.filter(x => x !== id); $('#vfMemos').innerHTML = fieldMemosHtml(); break;
+    case 'v-fmemo-add': {
+      const ms = Vault.memos();
+      openMenu(el, () => ms.length
+        ? [{ head: true, label: '연결할 보안메모 (여러 개 가능)' }, ...ms.map(m => ({ label: m.title, check: vu.fieldMemos.includes(m.id), onPick: () => {
+          vu.fieldMemos = vu.fieldMemos.includes(m.id) ? vu.fieldMemos.filter(x => x !== m.id) : [...vu.fieldMemos, m.id];
+          $('#vfMemos').innerHTML = fieldMemosHtml(); return 'keep';
+        } }))]
+        : [{ label: '보안메모가 없습니다', note: '보안메모 탭에서 먼저 만들어 주세요', disabled: true }]);
+      break;
+    }
     case 'v-new-memo': memoDialog(); break;
     case 'v-edit-memo': memoDialog(id); break;
     case 'v-memo-labels': labelMenu(el, () => vu.memoLabels, lid => { vu.memoLabels = vu.memoLabels.includes(lid) ? vu.memoLabels.filter(x => x !== lid) : [...vu.memoLabels, lid]; $('#vmLabels').innerHTML = memoLabelsHtml(); }); break;
-    case 'v-del-memo': if (armed(el, '한 번 더 누르면 삭제')) { const m = Vault.memoById(id); if (m) { Vault.deleteMemo(m); save(); dlg.close(); refresh(); toast('보안메모를 삭제했습니다'); } } break;
+    case 'v-del-memo': if (armed(el, (k => (k ? `연결 ${k}곳 · ` : '') + '한 번 더 누르면 삭제')(Vault.fieldsLinking(id).length))) { const m = Vault.memoById(id); if (m) { Vault.deleteMemo(m); save(); dlg.close(); refresh(); toast('보안메모를 삭제했습니다'); } } break;
     case 'v-settings':
       openMenu(el, [
         { label: '이 기기 PIN 변경', onPick: pinChangeDialog },

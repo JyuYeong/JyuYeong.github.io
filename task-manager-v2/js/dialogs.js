@@ -5,7 +5,7 @@ import { esc, ic, openDlg, dlgIs, setDlgBody } from './util.js';
 import { visibleTasks, byCreated } from './render.js';
 import * as Sync from './sync.js';
 
-export const APP_VERSION = 'v2 · V8.6';
+export const APP_VERSION = 'v2 · V8.9';
 const doc = () => st.doc;
 const live = arr => arr.filter(x => !x.deleted_at);
 const seg = (field, options, cur) => `<div class="seg xs" role="group">${options.map(([v, l]) => `<button type="button" data-act="set-${field}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -105,6 +105,7 @@ export function filterHtml() {
   <div class="fsec"><span class="fl">그룹</span><div class="chips2">${Object.keys(GROUP_LABEL).map(v => chipBtn('q-group', v, GROUP_LABEL[v], q.group === v)).join('')}</div>
     ${q.group === 'label' || q.group === 'topic' ? '<p class="hint">라벨·주제가 여러 개인 Task는 해당 그룹마다 한 번씩 나옵니다.</p>' : ''}</div>
   <button type="button" class="sw" data-act="q-ns" role="switch" aria-checked="${!!q.nextStep}"><i></i>다음 스텝이 있는 Task만</button>
+  <button type="button" class="sw" data-act="q-plan" role="switch" aria-checked="${!!q.plan}"><i></i>계획(예정)이 있는 Task만</button>
   <button type="button" class="sw" data-act="q-hide" role="switch" aria-checked="${q.hideDone}"><i></i>완료/취소 숨김 (상태를 고르지 않았을 때)</button>
   <div class="fsec"><span class="fl">저장된 뷰</span>
     ${views.map(v => `<div class="vrow"><button class="apply" data-act="apply-view" data-id="${v.id}">${esc(v.name)}</button><button class="icbtn" data-act="del-view" data-id="${v.id}" aria-label="${esc(v.name)} 삭제">${ic('trash')}</button></div>`).join('') || '<p class="hint">저장된 뷰가 없습니다.</p>'}

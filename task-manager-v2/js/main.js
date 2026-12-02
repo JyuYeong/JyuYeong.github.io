@@ -6,7 +6,7 @@ import { initVaultUi } from './vaultui.js';
 import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, DEFAULT_TIME, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml } from './render.js';
-import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog } from './logs.js';
+import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan } from './logs.js';
 import { applyLgNs } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
@@ -405,6 +405,8 @@ document.addEventListener('click', async e => {
     case 'md-h': case 'md-b': case 'md-li': case 'md-ol': case 'md-q': case 'md-cb': case 'md-code': mdFormat(act.slice(3)); break;
     case 'md-preview': togglePreview(el); break;
     case 'lg-kind': setKind(el.dataset.v); break;
+    case 'plan-done': { const l = S.logById(st.logs, id); if (l && S.isPlan(l) && !S.planDone(l)) openComposer(PLAN_TARGET(l), null, { planId: l.id }); break; }
+    case 'q-plan': st.q.plan = !st.q.plan; refreshFilter(); break;
     case 'tl-filter': tl.filter = el.dataset.v; renderPanel('[data-act="tl-filter"][aria-pressed="true"]'); break;
     case 'sync-click': if (Sync.getState().signedIn) Sync.syncNow(); else openDlg('settings', '설정', settingsHtml()); break;
     case 'sign-in': Sync.signIn(); break;
@@ -507,24 +509,31 @@ function saveLog(f) {
   const body = String(fd.get('body') || '').replace(/\s+$/, '');
   const date = String(fd.get('work_date') || '');
   if (!body.trim()) { toast('내용을 입력하세요'); $('#lgBody')?.focus(); return; }
-  if (!date || date > S.todayKST()) { toast('작업일은 오늘 이전이어야 합니다'); return; }
+  const kind = composer.kind;
+  let l = composer.editId ? S.logById(st.logs, composer.editId) : null;
+  if (!date) { toast('날짜를 입력하세요'); return; }
+  if (kind === 'plan') {
+    // 계획의 목표일은 오늘부터 (수정 중인 계획이 원래 지난 날짜였으면 그대로 둘 수 있다)
+    if (date < S.todayKST() && !(l && S.isPlan(l) && l.work_date === date)) { toast('계획의 목표일은 오늘 이후여야 합니다'); return; }
+  } else if (date > S.todayKST()) { toast(kind === 'event' ? '이벤트 날짜는 오늘 이전이어야 합니다' : '작업일은 오늘 이전이어야 합니다'); return; }
   const ids = composer.taskIds.filter(id => taskById(id));
   const lids = composer.labelIds.filter(id => S.labelById(doc(), id));
   const gids = composer.topicIds.filter(id => S.topicById(doc(), id));
   const n = ids.length + lids.length + gids.length;
   if (!n) { toast('연결할 라벨·주제·Task가 없습니다'); return; }
-  let l = composer.editId ? S.logById(st.logs, composer.editId) : null;
-  const kind = composer.kind;
   const links = { task_ids: ids, label_ids: lids, topic_ids: gids };
   const fromSlips = !l && composer.slipIds?.length ? [...composer.slipIds] : [];
-  if (l) S.updateLog(st.logs, l, { body, work_date: date, kind, ...links });
+  if (l) S.updateLog(st.logs, l, { body, work_date: date, kind, ...links, ...(kind !== 'plan' ? { done_at: null, done_log_id: null } : {}) });
   else l = S.createLog(st.logs, { work_date: date, body, kind, ...links });
+  // V8.8: 계획에서 "작업으로 기록"한 것이면 그 계획을 완료로 표시
+  const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
+  if (plan && !l.done_at) S.updateLog(st.logs, plan, { done_at: now(), done_log_id: l.id });
   const filedN = fromSlips.length ? markFiled(fromSlips, l.id) : 0; // V8: 쪽지에서 만든 초안이면 쪽지를 정리됨으로
-  // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("발생"은 상태를 바꾸지 않음)
+  // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("이벤트"·"계획"은 상태를 바꾸지 않음)
   const moved = kind === 'work' ? ids.map(taskById).filter(t => t.status === 'todo') : [];
   moved.forEach(t => { t.status = 'in_progress'; t.completed_at = null; t.updated_at = now(); });
   // V7.7 다음 스텝 (연결 Task가 하나일 때만 입력칸이 보인다)
-  const nsT = applyLgNs();
+  const nsT = kind === 'plan' ? null : applyLgNs();
   if (nsT) nsT.updated_at = now();
   if (moved.length || nsT) persist();
   persistLogs();
@@ -534,14 +543,21 @@ function saveLog(f) {
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
   const nsMsg = nsT ? (nsT.next_step ? ' · 다음 스텝 갱신' : ' · 다음 스텝 내림') : '';
   if (filedN) { toast(`저장했습니다 · 쪽지 ${filedN}장 정리됨`); return; }
+  if (plan) { toast('작업으로 기록했습니다 · 계획 ✓' + nsMsg); return; }
+  if (kind === 'plan') { toast(`계획을 저장했습니다 · ${relPlan(date, S.todayKST())} 예정`); return; }
   toast((moved.length ? `저장했습니다 · ${moved.length > 1 ? `Task ${moved.length}건을` : '상태를'} “진행 중”으로 바꿨습니다` : (n > 1 ? `${n}곳에 연결해 저장했습니다` : '저장했습니다')) + nsMsg);
 }
 const LINK_KEY = { task: 'taskIds', label: 'labelIds', topic: 'topicIds' };
 // 라벨 보기·주제 보기의 이력 모아 보기에서: 수정·삭제
+// 계획의 연결 그대로 작업 이력 창을 연다
+const PLAN_TARGET = l => ({ taskIds: l.task_ids.filter(id => taskById(id)), labelIds: (l.label_ids || []).filter(id => S.labelById(doc(), id)), topicIds: (l.topic_ids || []).filter(id => S.topicById(doc(), id)) });
 function feedLogMenu(anchor, l) {
   let armedDel = false;
   openMenu(anchor, () => [
     { label: '수정', onPick: () => openComposer(null, l.id) },
+    ...(S.isPlan(l) && !S.planDone(l) ? [{ label: '작업으로 기록', note: '이 계획을 초안으로 작업 이력을 쓰고 계획은 ✓', onPick: () => openComposer(PLAN_TARGET(l), null, { planId: l.id }) }] : []),
+    ...(S.isPlan(l) && S.planDone(l) ? [{ label: '완료 표시 취소', note: '카드의 예정 상자에 다시 보입니다 (목표일이 남았으면)', onPick: () => { S.updateLog(st.logs, l, { done_at: null, done_log_id: null }); persistLogs(); renderList(); renderPanel(); toast('계획 완료 표시를 취소했습니다'); } }] : []),
+
     { label: armedDel ? '한 번 더 누르면 삭제' : '이력 삭제', armed: armedDel, note: S.logLinkCount(l) > 1 && armedDel ? `연결된 ${S.logLinkCount(l)}곳 모두에서 사라집니다` : '', onPick: () => {
       if (!armedDel) { armedDel = true; return 'keep'; }
       S.deleteLog(st.logs, l); persistLogs(); renderList(); renderPanel();
@@ -560,6 +576,9 @@ function logMenu(anchor, l) {
   let armedDel = false;
   openMenu(anchor, () => [
     { label: '수정', onPick: () => openComposer(t.id, l.id) },
+    ...(S.isPlan(l) && !S.planDone(l) ? [{ label: '작업으로 기록', note: '이 계획을 초안으로 작업 이력을 쓰고 계획은 ✓', onPick: () => openComposer(PLAN_TARGET(l), null, { planId: l.id }) }] : []),
+    ...(S.isPlan(l) && S.planDone(l) ? [{ label: '완료 표시 취소', note: '카드의 예정 상자에 다시 보입니다 (목표일이 남았으면)', onPick: () => { S.updateLog(st.logs, l, { done_at: null, done_log_id: null }); persistLogs(); renderList(); renderPanel(); toast('계획 완료 표시를 취소했습니다'); } }] : []),
+
     ...(S.logLinkCount(l) > 1 ? [{ label: '이 Task에서만 빼기', note: `다른 연결 ${S.logLinkCount(l) - 1}곳에는 남습니다`, onPick: () => { S.detachLog(st.logs, l, t.id); persistLogs(); renderList(); renderPanel(); toast('이 Task에서 뺐습니다', { act: 'log-undo', id: l.id + '|' + t.id, label: '실행 취소' }); } }] : []),
     { label: armedDel ? '한 번 더 누르면 삭제' : '이력 삭제', armed: armedDel, note: S.logLinkCount(l) > 1 && armedDel ? `연결된 ${S.logLinkCount(l)}곳 모두에서 사라집니다` : '', onPick: () => {
       if (!armedDel) { armedDel = true; return 'keep'; }

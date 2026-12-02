@@ -28,16 +28,56 @@ export function scopeBtns(l) {
 }
 
 // ---------- 타임라인 ----------
-// 타임라인 걸러 보기 (이 기기, 이번 세션만): 'all' | 'work' | 'event'
+// 종류 배지 (V8.8: 발생 → 이벤트, 계획 추가). 계획은 완료 표시면 ✓, 목표일이 지났는데 남아 있으면 "지남"
+export function kindBadge(l, today = S.todayKST()) {
+  const k = S.logKind(l);
+  if (k === 'event') return '<span class="kb ev">이벤트</span>';
+  if (k !== 'plan') return '';
+  if (S.planDone(l)) return '<span class="kb pl done" title="작업으로 기록함">계획 ✓</span>';
+  return `<span class="kb pl">계획${l.work_date < today ? ' · 지남' : ''}</span>`;
+}
+// "작업으로 기록" 버튼 (완료 표시 안 한 계획에만)
+export const planDoneBtn = l => (S.isPlan(l) && !S.planDone(l) ? `<button type="button" class="btn xs pldone" data-act="plan-done" data-id="${l.id}">${ic('check')}작업으로 기록</button>` : '');
+const tleClass = l => { const k = S.logKind(l); return k === 'event' ? ' ev' : k === 'plan' ? ` pl${S.planDone(l) ? ' done' : ''}` : ''; };
+export function relPlan(d, today) {
+  const n = S.dayDiff(today, d);
+  return n === 0 ? '오늘' : n === 1 ? '내일' : n === 2 ? '모레' : `${+d.slice(5, 7)}/${+d.slice(8)}`;
+}
+// 타임라인 걸러 보기 (이 기기, 이번 세션만): 'all' | 'work' | 'event' | 'plan'
 export const tl = { filter: 'all' };
+function tleHtml(l, t) {
+  const others = l.task_ids.filter(id => id !== t.id).map(taskById).filter(Boolean);
+  const scopes = scopeBtns(l);
+  const link = (scopes ? `<span class="lk">${scopes}</span>` : '') + (others.length ? `<span class="lk">${ic('link')}${others.slice(0, 2).map(o => `<button type="button" data-act="open" data-id="${o.id}" title="${esc(o.title)} (${o.id})">${esc(o.title)}</button>`).join('')}${others.length > 2 ? `<span class="more">+${others.length - 2}</span>` : ''}</span>` : '');
+  return `<article class="tle${tleClass(l)}" id="log-${l.id}" title="${esc(stampText(l))}">
+      <div class="tlm">${kindBadge(l)}${link}<button type="button" class="icbtn xs" data-act="log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div>
+      <div class="md">${renderMd(l.body)}</div>${planDoneBtn(l)}</article>`;
+}
 export function timelineHtml(t) {
+  const today = S.todayKST();
   const all = S.logsOfTask(st.logs, t.id);
-  const nEv = all.filter(l => S.logKind(l) === 'event').length;
-  const logs = tl.filter === 'all' ? all : all.filter(l => S.logKind(l) === tl.filter);
-  const seg = nEv ? `<div class="seg xs tlf" role="group" aria-label="이력 걸러 보기">${[['all', '전체'], ['work', `작업 ${all.length - nEv}`], ['event', `발생 ${nEv}`]].map(([v, l]) => `<button type="button" data-act="tl-filter" data-v="${v}" aria-pressed="${tl.filter === v}">${l}</button>`).join('')}</div>` : '';
+  const cnt = { work: 0, event: 0, plan: 0 };
+  all.forEach(l => { cnt[S.logKind(l)]++; });
+  if (tl.filter !== 'all' && !cnt[tl.filter]) tl.filter = 'all';
+  // 남은 계획(오늘 이후, 완료 표시 안 함)은 맨 위 "예정" 묶음에 가까운 날부터. 나머지는 날짜 내림차순 타임라인
+  const upcoming = all.filter(l => S.isPlan(l) && !S.planDone(l) && l.work_date >= today).sort((a, b) => (a.work_date < b.work_date ? -1 : a.work_date > b.work_date ? 1 : 0));
+  const upSet = new Set(upcoming.map(l => l.id));
+  const pick = l => tl.filter === 'all' || S.logKind(l) === tl.filter;
+  const up = upcoming.filter(pick);
+  const logs = all.filter(l => !upSet.has(l.id) && pick(l));
+  const seg = cnt.event || cnt.plan ? `<div class="seg xs tlf" role="group" aria-label="이력 걸러 보기">${[['all', '전체'], ['work', `작업 ${cnt.work}`], ...(cnt.event ? [['event', `이벤트 ${cnt.event}`]] : []), ...(cnt.plan ? [['plan', `계획 ${cnt.plan}`]] : [])].map(([v, l]) => `<button type="button" data-act="tl-filter" data-v="${v}" aria-pressed="${tl.filter === v}">${l}</button>`).join('')}</div>` : '';
   const head = `<div class="shrow"><span class="sh0">작업 이력${all.length ? ` <span class="n">${all.length}</span>` : ''}</span><button type="button" class="btn xs" data-act="log-new">${ic('plus')}이력 추가</button></div>${seg}`;
-  if (!all.length) return `${head}<p class="hint">아직 이력이 없습니다. 내가 한 일은 "작업", 이 Task와 관련해 일어난 일(장애 발생, 고객 요청 등)은 "발생"으로 남기세요. 작업만 날짜별 체크에 표시됩니다.</p>`;
-  if (!logs.length) return `${head}<p class="hint">해당하는 이력이 없습니다.</p>`;
+  if (!all.length) return `${head}<p class="hint">아직 이력이 없습니다. 내가 한 일은 "작업", 이 Task와 관련해 일어난 일(장애 발생, 고객 요청 등)은 "이벤트", 앞으로 할 일은 "계획"(목표일)으로 남기세요. 작업만 날짜별 체크에 표시됩니다.</p>`;
+  if (!logs.length && !up.length) return `${head}<p class="hint">해당하는 이력이 없습니다.</p>`;
+  let upHtml = '';
+  if (up.length) {
+    let cur = '';
+    for (const l of up) {
+      if (l.work_date !== cur) { cur = l.work_date; upHtml += `<div class="tld pl" data-date="${cur}"><span>${dayLabel(cur)}</span><em class="plr">${relPlan(cur, today)} 예정</em></div>`; }
+      upHtml += tleHtml(l, t);
+    }
+    upHtml = `<div class="tlup"><div class="tluph">예정 <span class="n">${up.length}</span></div><div class="tl">${upHtml}</div></div>`;
+  }
   let html = '', cur = '';
   for (const l of logs) {
     if (l.work_date !== cur) {
@@ -45,15 +85,9 @@ export function timelineHtml(t) {
       const over = t.due_date && cur > t.due_date ? `<em class="ov">마감 +${S.dayDiff(t.due_date, cur)}일</em>` : '';
       html += `<div class="tld" data-date="${cur}"><span>${dayLabel(cur)}</span>${over}</div>`;
     }
-    const others = l.task_ids.filter(id => id !== t.id).map(taskById).filter(Boolean);
-    const scopes = scopeBtns(l);
-    const link = (scopes ? `<span class="lk">${scopes}</span>` : '') + (others.length ? `<span class="lk">${ic('link')}${others.slice(0, 2).map(o => `<button type="button" data-act="open" data-id="${o.id}" title="${esc(o.title)} (${o.id})">${esc(o.title)}</button>`).join('')}${others.length > 2 ? `<span class="more">+${others.length - 2}</span>` : ''}</span>` : '');
-    const ev = S.logKind(l) === 'event';
-    html += `<article class="tle${ev ? ' ev' : ''}" id="log-${l.id}" title="${esc(stampText(l))}">
-      <div class="tlm">${ev ? '<span class="kb ev">발생</span>' : ''}${link}<button type="button" class="icbtn xs" data-act="log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div>
-      <div class="md">${renderMd(l.body)}</div></article>`;
+    html += tleHtml(l, t);
   }
-  return `${head}<div class="tl">${html}</div>`;
+  return `${head}${upHtml}${html ? `<div class="tl">${html}</div>` : ''}`;
 }
 
 // 이력이 있는 날짜(또는 특정 이력)로 이동해 잠깐 강조
@@ -68,7 +102,7 @@ export function scrollToLog({ date, id }) {
 }
 
 // ---------- 입력·수정 시트 ----------
-export const composer = { editId: null, taskIds: [], labelIds: [], topicIds: [], preview: false, query: '', kind: 'work', slipIds: [] };
+export const composer = { editId: null, taskIds: [], labelIds: [], topicIds: [], preview: false, query: '', kind: 'work', slipIds: [], planId: null };
 export const linkTotal = () => composer.taskIds.length + composer.labelIds.length + composer.topicIds.length;
 const topicName = g => `${S.labelById(st.doc, g.label_id)?.name || ''} › ${g.name}`;
 
@@ -134,8 +168,9 @@ export function refreshDateNote() {
   const inp = $('#lgDate'), note = $('#lgDateNote');
   if (!inp || !note) return;
   const d = inp.value;
+  if (composer.kind === 'plan') { const n = d ? S.dayDiff(S.todayKST(), d) : -1; note.textContent = n >= 0 ? `카드에 “${relPlan(d, S.todayKST())} 예정”으로 보입니다` : ''; return; }
   const late = composer.taskIds.map(taskById).filter(t => t && t.due_date && d > t.due_date);
-  note.textContent = late.length ? `마감 이후 ${composer.kind === 'event' ? '발생' : '작업'}입니다 (${late.map(t => `${t.title} +${S.dayDiff(t.due_date, d)}일`).join(', ')})` : '';
+  note.textContent = late.length ? `마감 이후 ${composer.kind === 'event' ? '이벤트' : '작업'}입니다 (${late.map(t => `${t.title} +${S.dayDiff(t.due_date, d)}일`).join(', ')})` : '';
 }
 export function refreshCount() {
   const ta = $('#lgBody'), c = $('#lgCount');
@@ -148,6 +183,7 @@ export function refreshCount() {
 
 // target: Task ID 하나, 또는 { taskIds, labelIds, topicIds } (라벨 보기·주제 보기에서 남길 때). 수정이면 이력의 연결을 그대로 쓴다
 // opts (V8 쪽지에서): { body, date, slipIds } — 쪽지를 이어 붙인 초안. 저장하면 그 쪽지들을 "정리됨"으로 표시한다
+// opts (V8.8 계획에서): { planId, body } — "작업으로 기록". 작업·오늘 날짜로 열고, 저장하면 그 계획을 완료(✓)로 표시한다
 export function openComposer(target, editId = null, opts = {}) {
   const l = editId ? S.logById(st.logs, editId) : null;
   const tg = typeof target === 'string' ? { taskIds: [target] } : (target || {});
@@ -159,26 +195,29 @@ export function openComposer(target, editId = null, opts = {}) {
   composer.query = '';
   composer.kind = l ? S.logKind(l) : 'work';
   composer.slipIds = l ? [] : [...(opts.slipIds || [])];
+  composer.planId = l ? null : opts.planId || null;
   const today = S.todayKST();
   const nSlip = composer.slipIds.length;
   const date0 = l ? l.work_date : opts.date && opts.date <= today ? opts.date : today;
+  const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
   // V8.2: PC 쪽지 화면에서는 오른쪽에 붙여 열어 쪽지를 보면서 쓴다
   const dock = st.ui.page.kind === 'slips' && innerWidth >= 1000;
-  openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : '이력 추가', `<form id="logForm" autocomplete="off">
-    <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}">${v === 'work' ? '작업 · 내가 한 일' : '발생 · 일어난 일'}</button>`).join('')}</div>
-    <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${composer.kind === 'event' ? '발생일' : '작업일'}</label><input class="in xs" type="date" id="lgDate" name="work_date" max="${today}" value="${date0}" required><span class="lgnote" id="lgDateNote"></span></div>
+  openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : plan ? '계획 → 작업으로 기록' : '이력 추가', `<form id="logForm" autocomplete="off">
+    <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}"${plan && v !== 'work' ? ' disabled' : ''}>${lb}</button>`).join('')}</div>
+    <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${DATE_LBL[composer.kind]}</label><input class="in xs" type="date" id="lgDate" name="work_date" value="${date0}" required><span class="lgnote" id="lgDateNote"></span></div>
     <div class="fsec"><span class="fl">연결 대상</span><div class="lktasks" id="lgLinked">${linkedChipsHtml()}</div>
       <input class="in xs" type="search" id="lgSearch" placeholder="라벨·주제·Task 더 연결 (기억나는 단어 아무거나)" aria-label="연결할 라벨·주제·Task 검색"><div class="lgsug" id="lgSug"></div></div>
     ${mdBarHtml()}
-    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, - 글머리, - [ ] 체크)">${l ? esc(l.body) : esc(opts.body || '')}</textarea>
+    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, - 글머리, - [ ] 체크)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
     <div class="md mdprev" id="lgPrev" hidden></div>
     ${lgNsHtml()}
     ${l ? `<p class="hint">${esc(stampText(l))}</p>` : ''}
+    ${plan ? `<p class="hint">${esc(dayLabel(plan.work_date))} 계획을 작업으로 남깁니다. 저장하면 원래 계획은 “계획 ✓”로 표시되고 카드의 예정 상자에서 빠집니다.</p>` : ''}
     ${nSlip ? `<p class="hint">쪽지 ${nSlip}장을 이어 붙인 초안입니다. 다듬어서 저장하면 쪽지는 “정리됨”으로 표시됩니다. 가린 부분은 [가림]으로 바꿨습니다.</p>` : ''}
     <p class="hint">이력은 암호화되지 않습니다. 계정·고객사 네트워크 상세 같은 민감 정보는 넣지 마세요. <span class="cnt2" id="lgCount">0자</span></p>
     <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : '추가'}</button></div>
   </form>`, { dock });
-  setKind(composer.kind); refreshCount();
+  setKind(composer.kind, { keepDate: true }); refreshCount();
   resetLgNs(); refreshLgNs(composer.taskIds);
   const ta = $('#lgBody');
   ta.focus();
@@ -218,11 +257,27 @@ export function mdFormat(kind) {
   ta.setSelectionRange(ca, cb);
   refreshCount();
 }
-export function setKind(v) {
-  composer.kind = v === 'event' ? 'event' : 'work';
+const DATE_LBL = { work: '작업일', event: '이벤트 날짜', plan: '목표일' };
+// 종류 바꾸기: 날짜 칸 이름과 고를 수 있는 범위(작업·이벤트는 오늘까지, 계획은 오늘부터)를 맞춘다
+export function setKind(v, { keepDate = false } = {}) {
+  composer.kind = v === 'event' || v === 'plan' ? v : 'work';
   document.querySelectorAll('[data-act="lg-kind"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === composer.kind)));
-  const lbl = $('#lgDateLbl'); if (lbl) lbl.textContent = composer.kind === 'event' ? '발생일' : '작업일';
-  $('#logForm')?.classList.toggle('ev', composer.kind === 'event');
+  const lbl = $('#lgDateLbl'); if (lbl) lbl.textContent = DATE_LBL[composer.kind];
+  const inp = $('#lgDate');
+  if (inp) {
+    const today = S.todayKST();
+    const plan = composer.kind === 'plan';
+    // 수정 중인 지난 계획은 그 날짜를 그대로 둘 수 있게 min을 풀어 준다
+    const editPast = keepDate && plan && inp.value && inp.value < today;
+    if (plan) { inp.removeAttribute('max'); if (editPast) inp.removeAttribute('min'); else inp.min = today; } else { inp.removeAttribute('min'); inp.max = today; }
+    if (!keepDate) {
+      if (plan && (!inp.value || inp.value <= today)) inp.value = S.addDays(today, 1);
+      else if (!plan && inp.value > today) inp.value = today;
+    }
+  }
+  const f = $('#logForm');
+  f?.classList.toggle('ev', composer.kind === 'event');
+  f?.classList.toggle('pl', composer.kind === 'plan');
   refreshDateNote();
 }
 export function togglePreview(btn) {

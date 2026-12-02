@@ -48,6 +48,7 @@ function matches(t, now) {
     if (!hay.includes(q.text.toLowerCase())) return false;
   }
   if (q.nextStep && (!hasNs(t) || S.isFin(t))) return false;
+  if (q.plan && !S.nextPlan(t.id, now.date)) return false;
   if (q.due !== 'any') {
     if (q.due === 'none') return !t.due_date;
     if (!t.due_date) return false;
@@ -64,6 +65,11 @@ function cmpBy(a, b) {
   const dir = q.dir === 'desc' ? -1 : 1;
   let r = 0;
   if (q.sort === 'due') return dir === 1 ? S.compareDefault(a, b) : (S.compareTier(a, b) || -S.compareDefault(a, b));
+  if (q.sort === 'plan') { // V8.8 예정일 순: 남은 계획이 없는 Task는 방향과 관계없이 뒤로, 같으면 기본 순서
+    const today = S.todayKST(), pa = S.nextPlan(a.id, today)?.date, pb = S.nextPlan(b.id, today)?.date;
+    if (pa !== pb) return !pa ? 1 : !pb ? -1 : str(pa, pb) * dir;
+    return S.compareDefault(a, b);
+  }
   if (q.sort === 'start') r = (!a.start_date || !b.start_date) ? (a.start_date ? -1 : b.start_date ? 1 : 0) : str(a.start_date, b.start_date) * dir;
   else if (q.sort === 'urgency') r = (URG_RANK[a.urgency] - URG_RANK[b.urgency]) * dir;
   else if (q.sort === 'created') r = str(a.created_at, b.created_at) * dir;
@@ -107,7 +113,7 @@ function groupsOf(t, now) {
 export function filterActiveCount() {
   const q = st.q;
   return (q.text ? 1 : 0) + (q.statuses.length ? 1 : 0) + (q.urgencies.length ? 1 : 0) + (q.labels.length ? 1 : 0) + (q.topics.length ? 1 : 0)
-    + (q.due !== 'any' ? 1 : 0) + (q.group !== 'none' ? 1 : 0) + (q.sort !== 'due' || q.dir !== 'asc' ? 1 : 0) + (!q.hideDone && !q.statuses.length ? 1 : 0) + (q.nextStep ? 1 : 0);
+    + (q.due !== 'any' ? 1 : 0) + (q.group !== 'none' ? 1 : 0) + (q.sort !== 'due' || q.dir !== 'asc' ? 1 : 0) + (!q.hideDone && !q.statuses.length ? 1 : 0) + (q.nextStep ? 1 : 0) + (q.plan ? 1 : 0);
 }
 
 // ---------- 저장 + 다시 그리기 ----------
@@ -151,7 +157,7 @@ function datesHtml(t, now) {
   const n = S.logCount(t.id);
   if (n) {
     const lw = S.lastActivity(t), le = S.lastEventDate(t.id);
-    const tip = [lw ? `마지막 작업 ${md(lw)}` : '', le ? `마지막 발생 ${md(le)}` : ''].filter(Boolean).join(' · ');
+    const tip = [lw ? `마지막 작업 ${md(lw)}` : '', le ? `마지막 이벤트 ${md(le)}` : ''].filter(Boolean).join(' · ');
     parts.push(`<span class="d lg" title="작업 이력 ${n}건${tip ? ' · ' + tip : ''}">${ic('note')}이력 ${n} · ${lastWorkHtml(t, now.date)}</span>`);
   }
   return parts.length ? `<div class="dates">${parts.join('')}</div>` : '';
@@ -165,12 +171,12 @@ export function relDayHtml(d, today) {
   const w = Math.floor(n / 7);
   return `${w === 1 ? '일주일' : w + '주'} 전`;
 }
-// V8.3: "마지막 작업"(작업 이력·직접 찍은 날)을 기준으로, 그보다 최근에 발생이 있으면 덧붙인다
+// V8.3: "마지막 작업"(작업 이력·직접 찍은 날)을 기준으로, 그보다 최근에 이벤트가 있으면 덧붙인다
 export function lastWorkHtml(t, today) {
   const lw = S.lastActivity(t), le = S.lastEventDate(t.id);
   const parts = [];
   if (lw) parts.push(`마지막 작업 ${relDayHtml(lw, today)}`);
-  if (le && le > lw) parts.push(`발생 ${relDayHtml(le, today)}`);
+  if (le && le > lw) parts.push(`이벤트 ${relDayHtml(le, today)}`);
   return parts.join(' · ');
 }
 const successorsOf = t => liveTasks().filter(s => s.blocked_by === t.id);
@@ -217,7 +223,7 @@ export function dayStripHtml(t, now) {
     const cls = `dc${w ? ' on' : ''}${ev ? ' ev' : ''}${rk ? ' rest' : ''}${S.isOver(t, d) ? ' over' : ''}${d === today ? ' today' : d > today ? ' fut' : ''}`;
     const inner = `<i></i><b>${+d.slice(8)}</b>`;
     if (d === today && can) return `<button type="button" class="${cls}" data-act="dc-today" data-id="${t.id}" aria-pressed="${w}" aria-label="오늘(${md(d)}) ${w ? '손댐, 눌러서 이력 보기' : '작업 이력 쓰기'}" title="${w ? '오늘 이력 보기' : '오늘 작업 이력 쓰기'}${esc(rest)}">${inner}</button>`;
-    return `<span class="${cls}" title="${md(d)}${esc(rest)} ${w ? '손댐' : d > today ? '' : '안 함'}${ev ? ' · 발생 있음' : ''}${S.isOver(t, d) ? ' (마감 초과)' : ''}">${inner}</span>`;
+    return `<span class="${cls}" title="${md(d)}${esc(rest)} ${w ? '손댐' : d > today ? '' : '안 함'}${ev ? ' · 이벤트 있음' : ''}${S.isOver(t, d) ? ' (마감 초과)' : ''}">${inner}</span>`;
   };
   const sm = S.dayCheckSummary(t, today);
   // V8.3: "N일째 안 함" 문구는 카드에서 뺀다 (위 줄의 "마지막 작업"과 겹쳐 헷갈림). 화면 읽기용 이름에만 남긴다
@@ -236,10 +242,10 @@ function dayCalHtml(t, now) {
     const label = (i === 0 || d.endsWith('-01')) ? `${+d.slice(5, 7)}/${+d.slice(8)}` : `${+d.slice(8)}`;
     const lg = S.hasLogOn(t, d), ev = S.hasEventOn(t, d);
     const rk = S.restKind(doc(), d), hol = rk === 'hol' ? S.holidayOf(doc(), d) : null;
-    return `<button type="button"${hol ? ` title="${esc(hol.name || '공휴일')}"` : ''} class="cd${w ? ' on' : ''}${lg ? ' lg' : ''}${ev ? ' ev' : ''}${rk ? ' rest' : ''}${S.isOver(t, d) ? ' over' : ''}${d === today ? ' today' : ''}" data-act="dc-day" data-d="${d}" aria-pressed="${w}" aria-label="${md(d)}${d === today ? ' 오늘' : ''} ${lg ? '작업 이력 있음, 눌러서 이력 보기' : w ? '손댐' : '안 함'}${ev ? ', 발생 있음' : ''}${S.isOver(t, d) ? ' 마감 초과' : ''}"${d > today ? ' disabled' : ''}><i></i><b>${label}</b></button>`;
+    return `<button type="button"${hol ? ` title="${esc(hol.name || '공휴일')}"` : ''} class="cd${w ? ' on' : ''}${lg ? ' lg' : ''}${ev ? ' ev' : ''}${rk ? ' rest' : ''}${S.isOver(t, d) ? ' over' : ''}${d === today ? ' today' : ''}" data-act="dc-day" data-d="${d}" aria-pressed="${w}" aria-label="${md(d)}${d === today ? ' 오늘' : ''} ${lg ? '작업 이력 있음, 눌러서 이력 보기' : w ? '손댐' : '안 함'}${ev ? ', 이벤트 있음' : ''}${S.isOver(t, d) ? ' 마감 초과' : ''}"${d > today ? ' disabled' : ''}><i></i><b>${label}</b></button>`;
   }).join('');
   return `<div class="dcal">${WD.map(x => `<span class="wd">${x}</span>`).join('')}${'<span></span>'.repeat(S.weekdayOf(days[0]))}${cells}</div>
-    <p class="hint">${days.length}일 중 ${S.workedIn(t, days[0], days[days.length - 1]).length}일 손댐${cut ? ` · 마지막 ${S.DC_MAX_DAYS}일만 표시` : ''}. 빨간 칸은 마감 이후, 흐린 빨간 테두리는 주말·공휴일, 밑줄은 작업 이력이 있는 날(눌러서 이동), 주황 점은 발생이 있었던 날입니다.</p>`;
+    <p class="hint">${days.length}일 중 ${S.workedIn(t, days[0], days[days.length - 1]).length}일 손댐${cut ? ` · 마지막 ${S.DC_MAX_DAYS}일만 표시` : ''}. 빨간 칸은 마감 이후, 흐린 빨간 테두리는 주말·공휴일, 밑줄은 작업 이력이 있는 날(눌러서 이동), 주황 점은 이벤트가 있었던 날입니다.</p>`;
 }
 function activeSectionHtml(items, now) {
   if (!st.ui.showActive) return '';
@@ -255,12 +261,22 @@ function activeSectionHtml(items, now) {
 }
 
 // ---------- 카드·목록 ----------
+// V8.8: 남은 계획 중 가장 가까운 목표일 상자 (오늘 > 내일 > 모레 > 그 후 순으로 노란색이 옅어진다). 완료·취소된 Task에는 붙이지 않는다
+export function planBadge(t, today) {
+  if (S.isFin(t)) return '';
+  const p = S.nextPlan(t.id, today);
+  if (!p) return '';
+  const n = S.dayDiff(today, p.date);
+  const lv = n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : 3;
+  const txt = n <= 0 ? '오늘' : n === 1 ? '내일' : n === 2 ? '모레' : `${+p.date.slice(5, 7)}/${+p.date.slice(8)}`;
+  return `<span class="plb p${lv}" title="${p.date} 계획${p.n > 1 ? ` 외 ${p.n - 1}건` : ''}">${txt} 예정${p.n > 1 ? `<small>+${p.n - 1}</small>` : ''}</span>`;
+}
 function cardHtml(t, now) {
   const ds = S.displayStatus(t, now);
   return `<article class="card${S.isFin(t) ? ' fin' : ''}${S.isReview(t) ? ' rv' : ''}" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
     <button class="chk" data-act="menu-status" data-id="${t.id}" aria-label="상태: ${STATUS_LABEL[ds]}${S.isReview(t) && S.reviewKind(t) === 'paused' ? ' (일시 정지 중)' : ''}, 변경하려면 선택" aria-haspopup="menu">${stIcon(S.iconStatus(t, now))}</button>
     <div class="body">
-      <div class="row1"><div class="title">${esc(t.title)}</div><button class="idbtn" data-act="copy-id" data-id="${t.id}" aria-label="Task ID ${t.id} 복사">${t.id}</button></div>
+      <div class="row1">${planBadge(t, now.date)}<div class="title">${esc(t.title)}</div><button class="idbtn" data-act="copy-id" data-id="${t.id}" aria-label="Task ID ${t.id} 복사">${t.id}</button></div>
       <div class="meta">${labelTags(t)}${topicTags(t)}<span class="badge u-${t.urgency}">${URG_LABEL[t.urgency]}</span>${reviewBadge(t, now.date)}${depBadges(t)}</div>
       ${msCardHtml(t, now, nsChipHtml(t))}
       ${datesHtml(t, now)}

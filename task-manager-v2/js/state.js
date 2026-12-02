@@ -4,12 +4,12 @@ import * as S from './store.js';
 export const STATUS_LABEL = { todo: '대기', in_progress: '진행 중', delayed: '지연 중', review: '확인 대기', done: '완료', canceled: '취소' };
 export const URG_LABEL = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' };
 export const URG_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
-export const SORT_LABEL = { due: '마감일', start: '시작일', urgency: '긴급도', created: '생성일', title: '제목' };
+export const SORT_LABEL = { due: '마감일', plan: '예정일', start: '시작일', urgency: '긴급도', created: '생성일', title: '제목' };
 export const GROUP_LABEL = { none: '없음', label: '라벨', topic: '주제', urgency: '긴급도', status: '상태', due: '마감' };
 export const DUE_LABEL = { any: '전체', overdue: '지연', today: '오늘', week: '7일 이내', none: '마감일 없음' };
 export const DEFAULT_TIME = '09:00';
 
-export const DEFAULT_Q = { text: '', statuses: [], urgencies: [], labels: [], labelMode: 'any', topics: [], due: 'any', sort: 'due', dir: 'asc', group: 'none', hideDone: true, nextStep: false };
+export const DEFAULT_Q = { text: '', statuses: [], urgencies: [], labels: [], labelMode: 'any', topics: [], due: 'any', sort: 'due', dir: 'asc', group: 'none', hideDone: true, nextStep: false, plan: false };
 
 // filter: 사이드바에서 고른 라벨 ('all' | 'none' | 라벨 ID). 새로 열면 항상 'all'
 export const st = {

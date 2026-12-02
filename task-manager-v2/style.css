@@ -825,7 +825,7 @@ button.tv{border:0;background:none;padding:0;text-align:left;cursor:pointer}
 @media (max-width:420px){.top h1{font-size:17px}.top h1 .ver{display:none}.top .icbtn{width:40px}}
 
 /* ======================================================================
-   이력 종류: 작업 / 발생
+   이력 종류: 작업 / 이벤트 / 계획 (V8.8)
    ====================================================================== */
 :root{--ev:#D9822B;--ev-bg:#FFF1DE}
 @media (prefers-color-scheme:dark){:root{--ev:#F0A04B;--ev-bg:#3A2A14}}
@@ -1264,3 +1264,70 @@ dialog[data-kind="vmemo"]{width:min(760px,calc(100vw - 32px))}
 .hlrow .hd{flex:none;width:84px;font-variant-numeric:tabular-nums;color:var(--dc-rest-on);font-weight:600;font-size:13.5px}
 .hlrow .hn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
 .hlrow.past{opacity:.55}
+
+/* V8.7 업무 정보 항목 → 보안메모 링크 */
+.vmls{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none;max-width:45%;min-width:0;justify-content:flex-end}
+.vml{display:inline-flex;align-items:center;gap:3px;height:22px;max-width:100%;padding:0 7px;border:1px solid var(--line);border-radius:11px;background:var(--accent-weak);color:var(--accent-ink);font-size:11.5px;font-weight:600;white-space:nowrap;cursor:pointer;min-width:0}
+.vml svg{width:12px;height:12px;flex:none}
+.vml .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
+button.vml:hover{border-color:var(--accent-ink)}
+.vml.gone{background:var(--soft);color:var(--muted);cursor:default;text-decoration:line-through}
+.vml .x{border:0;background:none;padding:0;margin-left:2px;display:inline-flex;color:inherit;cursor:pointer;opacity:.7}
+.vml .x:hover{opacity:1}
+.vfms{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.vfms .vml{cursor:default;max-width:240px}
+.vmv{margin:0 0 10px;border-left:0;padding:4px 2px 6px}
+.vbls{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:8px 0 4px;font-size:12px}
+.vbls .h{display:inline-flex;align-items:center;gap:3px;color:var(--muted)}
+.vbls .h svg{width:12px;height:12px}
+.vbls.inrow{margin:0 0 8px 20px}
+@media (max-width:600px){.vmls{max-width:38%}.vml{max-width:130px}}
+
+/* ======================================================================
+   V8.8 계획 — 카드 제목 앞 "예정" 상자 (오늘 > 내일 > 모레 > 그 후 순으로 옅어지는 노랑), 타임라인 예정 묶음
+   ====================================================================== */
+:root{
+  --pl0-bg:#FFD22E;--pl0:#4A3600;--pl1-bg:#FFE066;--pl1:#5A4300;--pl2-bg:#FFEDA3;--pl2:#6B5300;--pl3-bg:#FFF6D1;--pl3:#7A6420;
+  --pl:#C99A00;--pl-weak:#FFF8DC;--pl-line:#F2D46B;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --pl0-bg:#E0B200;--pl0:#1F1700;--pl1-bg:#9C7C10;--pl1:#FFF3C4;--pl2-bg:#5E4B12;--pl2:#FFE9A0;--pl3-bg:#3A3015;--pl3:#E8D48A;
+    --pl:#F2C94C;--pl-weak:#2B2512;--pl-line:#6B5A1E;
+  }
+}
+.plb{flex:none;display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 7px;border-radius:6px;font-size:11.5px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.plb small{font-size:10px;font-weight:700;opacity:.8}
+.plb.p0{background:var(--pl0-bg);color:var(--pl0)}
+.plb.p1{background:var(--pl1-bg);color:var(--pl1)}
+.plb.p2{background:var(--pl2-bg);color:var(--pl2)}
+.plb.p3{background:var(--pl3-bg);color:var(--pl3);box-shadow:inset 0 0 0 1px var(--pl-line)}
+.card .row1 .plb{align-self:center}
+.trow .plb{height:19px;font-size:11px;padding:0 6px}
+.kb.pl{background:var(--pl2-bg);color:var(--pl2)}
+.kb.pl.done{background:var(--soft);color:var(--muted)}
+.tle.pl{border-left-color:var(--pl)}
+.tle.pl.done{border-left-color:var(--line2)}
+.tle.pl.done .md{color:var(--muted)}
+.tle .pldone{margin-top:6px}
+.tlup{margin:2px 0 10px;padding:6px 8px 8px;border-radius:10px;background:var(--pl-weak);box-shadow:inset 0 0 0 1px var(--pl-line)}
+.tluph{font-size:12px;font-weight:800;color:var(--pl2);margin-bottom:2px}
+.tluph .n{font-weight:700;opacity:.8}
+.tld .plr{font-style:normal;font-size:11.5px;font-weight:700;color:var(--pl2);margin-left:6px}
+#logForm.pl .lgkind button[aria-pressed="true"]{background:var(--pl0-bg);color:var(--pl0)}
+#logForm.pl .mdin{border-color:var(--pl)}
+#logForm.pl .lgns{display:none!important}
+.lgkind button:disabled{opacity:.45}
+/* V8.9 마크다운: 여러 빈 줄 간격, 들여 쓴 인용·코드 블록, 하이라이트 */
+.md .mdgap{height:.75em}
+.md li>blockquote,.md li>pre{margin:3px 0}
+.md mark{background:var(--sl-mark,#FFF0A8);color:inherit;border-radius:3px;padding:0 1px}
+/* V8.9 쪽지: 들여 쓴 인용·코드 블록, 커서가 밖이면 ``` 줄은 코드 상자 위·아래 테두리로만 */
+.sln.k-q{margin-left:calc(8px + var(--ind,0) * 20px)}
+.sln.k-code,.sln.k-fence{margin-left:calc(var(--ind,0) * 20px);padding-left:8px}
+.sln.k-fence.fold{min-height:8px;padding-top:0;padding-bottom:0;line-height:1.3;font-size:10.5px;color:var(--muted);cursor:text}
+.sln.k-fence.fold .slt:empty{display:none}
+.sln.k-fence.fold.fo{border-radius:6px 6px 0 0;padding-top:3px}
+.sln.k-fence.fold.fc{border-radius:0 0 6px 6px}
+.sln.k-fence.fold.fo:has(.slt:empty){padding-top:0}
+.sln.editing.k-code,.sln.editing.k-fence,.sln.editing.k-q{margin-left:0}

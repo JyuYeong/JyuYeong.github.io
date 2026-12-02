@@ -397,37 +397,53 @@ export function tickerState(k, now = nowKST()) {
 export const LOG_SCHEMA = 'tm2-logs';
 export const LOG_SOFT_LIMIT = 2000;
 export const emptyLogs = () => ({ schema: LOG_SCHEMA, version: VERSION, updated_at: nowIso(), logs: [] });
-// 이력 종류: 'work'(내가 한 작업, 기본) | 'event'(그 Task와 관련해 일어난 일). 날짜별 체크·손댄 날은 작업만 반영
-export const LOG_KINDS = { work: '작업', event: '발생' };
-export const logKind = l => (l?.kind === 'event' ? 'event' : 'work');
+// 이력 종류: 'work'(내가 한 작업, 기본) | 'event'(그 Task와 관련해 일어난 일) | 'plan'(V8.8: 앞으로 할 일, 날짜 = 목표일)
+// 날짜별 체크·손댄 날·자동 상태 전환은 작업만, 계획은 카드의 "예정" 상자에만 쓰인다 (이력 개수·마지막 이력에서도 빠진다)
+export const LOG_KINDS = { work: '작업', event: '이벤트', plan: '계획' };
+export const logKind = l => (l?.kind === 'event' ? 'event' : l?.kind === 'plan' ? 'plan' : 'work');
+export const isPlan = l => logKind(l) === 'plan';
+export const planDone = l => !!l?.done_at;
 let logIdx = new Map(); // taskId → Map(작업일 → 개수) — 작업만
-let evIdx = new Map(); // taskId → Map(발생일 → 개수) — 발생만
+let evIdx = new Map(); // taskId → Map(발생일 → 개수) — 이벤트만
+let planIdx = new Map(); // taskId → 남은(완료 표시 안 한) 계획의 목표일 배열 (오름차순)
 export function indexLogs(ld) {
-  logIdx = new Map(); evIdx = new Map();
+  logIdx = new Map(); evIdx = new Map(); planIdx = new Map();
   for (const l of ld.logs) {
     if (l.deleted_at) continue;
-    const idx = logKind(l) === 'event' ? evIdx : logIdx;
+    const k = logKind(l);
+    if (k === 'plan') {
+      if (l.done_at) continue;
+      for (const tid of l.task_ids) { if (!planIdx.has(tid)) planIdx.set(tid, []); planIdx.get(tid).push(l.work_date); }
+      continue;
+    }
+    const idx = k === 'event' ? evIdx : logIdx;
     for (const tid of l.task_ids) {
       if (!idx.has(tid)) idx.set(tid, new Map());
       const m = idx.get(tid);
       m.set(l.work_date, (m.get(l.work_date) || 0) + 1);
     }
   }
+  planIdx.forEach(a => a.sort());
 }
 export const hasEventOn = (t, date) => !!evIdx.get(t.id)?.has(date);
+// 오늘 이후(오늘 포함) 남은 계획: { date: 가장 가까운 목표일, n: 남은 계획 수 } | null
+export function nextPlan(taskId, today) {
+  const a = (planIdx.get(taskId) || []).filter(d => d >= today);
+  return a.length ? { date: a[0], n: a.length } : null;
+}
 export const compareLogs = (a, b) => (a.work_date !== b.work_date ? (a.work_date < b.work_date ? 1 : -1) : a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
 export const logById = (ld, id) => ld.logs.find(l => l.id === id && !l.deleted_at) || null;
 export const logsOfTask = (ld, taskId) => ld.logs.filter(l => !l.deleted_at && l.task_ids.includes(taskId)).sort(compareLogs);
-// 카드 요약용: 작업·발생 모두 센다
+// 카드 요약용: 작업·이벤트를 센다 (계획은 빼고)
 export const logCount = taskId => { let n = 0; for (const idx of [logIdx, evIdx]) idx.get(taskId)?.forEach(c => { n += c; }); return n; };
-// 마지막 발생일 (V8.3): 카드에서 "마지막 작업"보다 최근 발생이 있으면 덧붙인다
+// 마지막 이벤트일 (V8.3): 카드에서 "마지막 작업"보다 최근 이벤트가 있으면 덧붙인다
 export const lastEventDate = taskId => { let d = ''; evIdx.get(taskId)?.forEach((_, k) => { if (k > d) d = k; }); return d; };
 export const lastLogDate = taskId => { let d = ''; for (const idx of [logIdx, evIdx]) idx.get(taskId)?.forEach((_, k) => { if (k > d) d = k; }); return d; };
 // 연결 개수 (Task + 라벨 + 주제)
 export const logLinkCount = l => l.task_ids.length + (l.label_ids?.length || 0) + (l.topic_ids?.length || 0);
 export function createLog(ld, { task_ids = [], label_ids = [], topic_ids = [], work_date, body, kind = 'work' }) {
   const ts = nowIso();
-  const l = { id: uniqueId('L-', ld.logs), kind: kind === 'event' ? 'event' : 'work', task_ids: [...new Set(task_ids)], label_ids: [...new Set(label_ids)], topic_ids: [...new Set(topic_ids)], work_date, body: String(body || ''), created_at: ts, updated_at: ts, deleted_at: null };
+  const l = { id: uniqueId('L-', ld.logs), kind: kind === 'event' || kind === 'plan' ? kind : 'work', task_ids: [...new Set(task_ids)], label_ids: [...new Set(label_ids)], topic_ids: [...new Set(topic_ids)], work_date, body: String(body || ''), created_at: ts, updated_at: ts, deleted_at: null };
   ld.logs.push(l);
   indexLogs(ld);
   return l;

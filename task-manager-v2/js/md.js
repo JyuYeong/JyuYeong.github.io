@@ -1,7 +1,8 @@
 // 작은 마크다운 변환기 (작업 이력용)
 // 원문의 HTML은 모두 이스케이프한 뒤, 정해진 문법만 태그로 바꾼다 → 따로 정화(sanitize)할 필요가 없다
 // 지원: 제목(#~####), 굵게, 기울임, 취소선, 인라인 코드, 코드 블록(```), 글머리(-,*,+), 번호 목록, 체크(- [ ], - [x]),
-//       인용(>), 구분선(---), 링크([글](http…) 와 http… 자동 링크). 목록은 들여쓰기 2칸마다 한 단계
+//       인용(>), 구분선(---), 링크([글](http…) 와 http… 자동 링크), 하이라이트(==…==, V8.9). 목록은 들여쓰기 2칸마다 한 단계
+// V8.9: 빈 줄을 여러 번 넣으면 그만큼 간격을 띄운다. 목록 항목 아래에 들여 쓴 인용(  > …)·코드 블록(  ```)은 그 항목 안에 들여 쓴 채로 그린다
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function inline(src) {
@@ -14,11 +15,13 @@ function inline(src) {
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
-    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+    .replace(/==([^=\n]+)==/g, '<mark>$1</mark>');
   s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => links[+i]);
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
 }
 
+const GAP = '<div class="mdgap" aria-hidden="true"></div>';
 export function renderMd(text) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
@@ -28,26 +31,40 @@ export function renderMd(text) {
   const closeLists = (toIndent = -1) => {
     while (stack.length && stack[stack.length - 1].indent > toIndent) out.push(`</li></${stack.pop().type}>`);
   };
+  // 들여 쓴 블록(인용·코드)이 들어갈 자리: 목록 안이면 들여쓰기에 맞는 항목 안으로, 목록 밖이면 그만큼 왼쪽 여백
+  const nest = lead => {
+    const lv = Math.floor(lead / 2);
+    if (stack.length && lv > 0) { closeLists(lv - 1); if (stack.length) return ''; }
+    closeLists();
+    return lv > 0 ? ` style="margin-left:${Math.min(lv, 6) * 1.2}em"` : '';
+  };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*```/.test(line)) { // 코드 블록
-      flushPara(); closeLists();
+    // 빈 줄은 적은 만큼 한 줄씩 띄운다 (맨 앞 빈 줄은 무시, 맨 끝 빈 줄은 아래에서 걷어 낸다)
+    if (!line.trim()) { flushPara(); closeLists(); if (out.length) out.push(GAP); continue; }
+    let fm;
+    if ((fm = line.match(/^(\s*)```/))) { // 코드 블록 (들여 쓴 만큼은 줄마다 걷어 낸다)
+      flushPara();
+      const lead = fm[1].replace(/\t/g, '  ').length;
+      const st0 = nest(lead);
       const buf = [];
-      while (++i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i]);
-      out.push(`<pre><code>${esc(buf.join('\n'))}</code></pre>`);
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i].replace(new RegExp(`^ {0,${lead}}`), ''));
+      out.push(`<pre${st0}><code>${esc(buf.join('\n'))}</code></pre>`);
       continue;
     }
-    if (!line.trim()) { flushPara(); closeLists(); continue; }
+    if ((fm = line.match(/^(\s*)>\s?(.*)$/))) { // 인용 (같은 들여쓰기의 > 줄을 묶는다)
+      flushPara();
+      const lead = fm[1].replace(/\t/g, '  ').length;
+      const st0 = nest(lead);
+      const buf = [fm[2]];
+      let m2;
+      while (i + 1 < lines.length && (m2 = lines[i + 1].match(/^(\s*)>\s?(.*)$/)) && m2[1].replace(/\t/g, '  ').length === lead) { buf.push(m2[2]); i++; }
+      out.push(`<blockquote${st0}>${buf.map(inline).join('<br>')}</blockquote>`);
+      continue;
+    }
     let m;
     if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flushPara(); closeLists(); out.push(`<h${m[1].length + 2}>${inline(m[2])}</h${m[1].length + 2}>`); continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushPara(); closeLists(); out.push('<hr>'); continue; }
-    if ((m = line.match(/^>\s?(.*)$/))) {
-      flushPara(); closeLists();
-      const buf = [m[1]];
-      while (i + 1 < lines.length && (m = lines[i + 1].match(/^>\s?(.*)$/))) { buf.push(m[1]); i++; }
-      out.push(`<blockquote>${buf.map(inline).join('<br>')}</blockquote>`);
-      continue;
-    }
     if ((m = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/))) {
       flushPara();
       const indent = Math.floor(m[1].replace(/\t/g, '  ').length / 2);
@@ -71,6 +88,7 @@ export function renderMd(text) {
     para.push(line);
   }
   flushPara(); closeLists();
+  while (out[out.length - 1] === GAP) out.pop();
   return out.join('');
 }
 
@@ -79,5 +97,5 @@ export function plainMd(text) {
   return String(text || '')
     .replace(/```[\s\S]*?```/g, m => m.replace(/```/g, ''))
     .replace(/^#{1,4}\s+/gm, '').replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '').replace(/^\s*([-*+]|\d+[.)])\s+/gm, '')
-    .replace(/^>\s?/gm, '').replace(/\*\*|__|~~|`/g, '').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1');
+    .replace(/^\s*>\s?/gm, '').replace(/\*\*|__|~~|==|`/g, '').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1');
 }
