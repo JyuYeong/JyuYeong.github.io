@@ -1230,6 +1230,8 @@ button.slchip:hover{background:var(--hover);color:var(--accent-ink)}
 dialog.dock{position:fixed;inset:0 0 0 auto;margin:0;width:var(--dockw,460px);max-width:none;height:100dvh;max-height:none;border-radius:0;border-left:1px solid var(--line2);box-shadow:-8px 0 28px var(--shadow);z-index:25;display:flex;flex-direction:column}
 dialog.dock .dlg-b{flex:1;min-height:0}
 dialog.dock #lgBody{min-height:38vh}
+/* v2.8.10: PC 이력 본문 칸 자동 높이 (logs.js fitLogBody). 손으로 늘리는 손잡이는 숨긴다 */
+#lgBody.grow{resize:none;overflow-y:auto}
 body.dock-pad .app{padding-right:var(--dockw,460px)}
 
 /* ---------- V8.3 ---------- */

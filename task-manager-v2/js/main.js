@@ -6,7 +6,7 @@ import { initVaultUi } from './vaultui.js';
 import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, DEFAULT_TIME, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml } from './render.js';
-import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan } from './logs.js';
+import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
 import { applyLgNs } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
@@ -497,7 +497,7 @@ dlg.addEventListener('change', e => {
 });
 dlg.addEventListener('input', e => {
   if (e.target.id === 'lgSearch') { composer.query = e.target.value; refreshSuggest(); return; }
-  if (e.target.id === 'lgBody') { refreshCount(); return; }
+  if (e.target.id === 'lgBody') { refreshCount(); fitLogBody(); return; }
   if (e.target.id === 'lgDate') { refreshDateNote(); return; }
   if (e.target.id !== 'q-text') return;
   st.q.text = e.target.value.trim(); savePrefs(); renderList();

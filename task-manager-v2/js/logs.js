@@ -160,7 +160,7 @@ function suggestHtml() {
     + list.map(({ t, where }) => `<button type="button" class="sug" data-act="lg-link" data-id="${t.id}">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}${where ? `<small>${where}</small>` : ''}</span><span class="sub">${t.id}</span></button>`).join('')
     + (all.length > list.length ? `<p class="hint">${all.length}건 중 10건만 표시. 단어를 더 넣어 좁혀 보세요.</p>` : '');
 }
-export const refreshLinked = () => { const a = $('#lgLinked'); if (a) a.innerHTML = linkedChipsHtml(); const b = $('#lgSug'); if (b) b.innerHTML = suggestHtml(); refreshDateNote(); refreshLgNs(composer.taskIds); };
+export const refreshLinked = () => { const a = $('#lgLinked'); if (a) a.innerHTML = linkedChipsHtml(); const b = $('#lgSug'); if (b) b.innerHTML = suggestHtml(); refreshDateNote(); refreshLgNs(composer.taskIds); fitLogBody(); };
 export const refreshSuggest = () => { const b = $('#lgSug'); if (b) b.innerHTML = suggestHtml(); };
 
 // 작업일이 연결된 Task 중 어느 것의 마감보다 늦으면 안내
@@ -223,7 +223,33 @@ export function openComposer(target, editId = null, opts = {}) {
   ta.focus();
   if (nSlip) { ta.setSelectionRange(0, 0); ta.scrollTop = 0; ta.rows = 12; }
   else ta.setSelectionRange(ta.value.length, ta.value.length);
+  fitLogBody();
 }
+
+// v2.8.10: PC(마우스)에서는 본문 칸이 내용만큼 늘어나다가, 창이 화면 끝에 닿으면 그때부터 칸 안에서 스크롤한다.
+// 휴대폰·폴드(터치)는 지금처럼 고정 높이(키보드가 화면을 덮으므로 늘어나면 오히려 불편)
+const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+export function fitLogBody() {
+  const ta = $('#lgBody');
+  if (!ta) return;
+  if (!finePointer.matches) { ta.classList.remove('grow'); ta.style.height = ''; return; }
+  ta.classList.add('grow');
+  if (ta.hidden) return;
+  const box = ta.closest('dialog'), b = ta.closest('.dlg-b');
+  if (!box) return;
+  const keep = [box.scrollTop, b ? b.scrollTop : 0, ta.scrollTop];
+  const atEnd = ta.selectionEnd === ta.value.length;
+  ta.style.height = 'auto';
+  const full = ta.scrollHeight + (ta.offsetHeight - ta.clientHeight);
+  ta.style.height = `${full}px`;
+  // 창(또는 오른쪽에 붙인 창의 본문)이 넘친 만큼만 줄인다. 최소 높이는 CSS min-height가 지킨다
+  const over = Math.max(box.scrollHeight - box.clientHeight, b ? b.scrollHeight - b.clientHeight : 0);
+  if (over > 0) ta.style.height = `${Math.max(0, full - over)}px`;
+  box.scrollTop = keep[0]; if (b) b.scrollTop = keep[1];
+  ta.scrollTop = atEnd ? ta.scrollHeight : keep[2];
+}
+finePointer.addEventListener?.('change', fitLogBody);
+addEventListener('resize', fitLogBody);
 
 // 서식 도구 막대 (작업 이력 창·보안메모 창 공용). 지금 열린 창의 textarea.mdin / .mdprev에 적용한다
 export const mdBarHtml = () => `<div class="mdbar" role="toolbar" aria-label="서식">
@@ -256,6 +282,7 @@ export function mdFormat(kind) {
   ta.focus();
   ta.setSelectionRange(ca, cb);
   refreshCount();
+  if (ta.id === 'lgBody') fitLogBody();
 }
 const DATE_LBL = { work: '작업일', event: '이벤트 날짜', plan: '목표일' };
 // 종류 바꾸기: 날짜 칸 이름과 고를 수 있는 범위(작업·이벤트는 오늘까지, 계획은 오늘부터)를 맞춘다
@@ -279,6 +306,7 @@ export function setKind(v, { keepDate = false } = {}) {
   f?.classList.toggle('ev', composer.kind === 'event');
   f?.classList.toggle('pl', composer.kind === 'plan');
   refreshDateNote();
+  fitLogBody();
 }
 export function togglePreview(btn) {
   const on = btn.getAttribute('aria-pressed') !== 'true';
@@ -289,4 +317,5 @@ export function togglePreview(btn) {
   pv.hidden = !on; ta.hidden = on;
   btn.setAttribute('aria-pressed', String(on));
   dlg.querySelectorAll('.mdbar [data-act^="md-"]:not(.pvbtn)').forEach(b => { b.disabled = on; });
+  if (!on) fitLogBody();
 }
