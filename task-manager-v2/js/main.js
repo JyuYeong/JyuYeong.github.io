@@ -36,7 +36,7 @@ onSaved(() => { renderSyncLabel(); Sync.schedule(); });
 // 다른 기기의 변경이 병합되어 들어왔을 때: 저장하고 다시 그린다 (입력 중인 칸은 건드리지 않음)
 async function applyMerged({ core, logs, slips }) {
   if (core) { st.doc = core; await S.save(st.doc); }
-  if (logs) { st.logs = logs; S.indexLogs(st.logs); await S.saveLogs(st.logs); }
+  if (logs) { st.logs = logs; const purged = S.purgeDonePlans(st.logs); S.indexLogs(st.logs); await S.saveLogs(st.logs); if (purged) persistLogs(); }
   if (slips) { st.slips = slips; await S.saveSlips(st.slips); }
   if (!['all', 'none'].includes(st.ui.filter) && !S.labelById(st.doc, st.ui.filter)) st.ui.filter = 'all';
   renderSide(); renderList(); renderTicker();
@@ -525,9 +525,9 @@ function saveLog(f) {
   const fromSlips = !l && composer.slipIds?.length ? [...composer.slipIds] : [];
   if (l) S.updateLog(st.logs, l, { body, work_date: date, kind, ...links, ...(kind !== 'plan' ? { done_at: null, done_log_id: null } : {}) });
   else l = S.createLog(st.logs, { work_date: date, body, kind, ...links });
-  // V8.8: 계획에서 "작업으로 기록"한 것이면 그 계획을 완료로 표시
+  // 계획에서 "작업으로 기록"한 것이면 원래 계획은 지운다 (v2.8.11: 예전엔 "계획 ✓"로 남겼다)
   const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
-  if (plan && !l.done_at) S.updateLog(st.logs, plan, { done_at: now(), done_log_id: l.id });
+  if (plan && plan.id !== l.id) S.deleteLog(st.logs, plan);
   const filedN = fromSlips.length ? markFiled(fromSlips, l.id) : 0; // V8: 쪽지에서 만든 초안이면 쪽지를 정리됨으로
   // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("이벤트"·"계획"은 상태를 바꾸지 않음)
   const moved = kind === 'work' ? ids.map(taskById).filter(t => t.status === 'todo') : [];
@@ -543,7 +543,7 @@ function saveLog(f) {
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
   const nsMsg = nsT ? (nsT.next_step ? ' · 다음 스텝 갱신' : ' · 다음 스텝 내림') : '';
   if (filedN) { toast(`저장했습니다 · 쪽지 ${filedN}장 정리됨`); return; }
-  if (plan) { toast('작업으로 기록했습니다 · 계획 ✓' + nsMsg); return; }
+  if (plan) { toast('작업으로 기록했습니다 · 계획은 지웠습니다' + nsMsg); return; }
   if (kind === 'plan') { toast(`계획을 저장했습니다 · ${relPlan(date, S.todayKST())} 예정`); return; }
   toast((moved.length ? `저장했습니다 · ${moved.length > 1 ? `Task ${moved.length}건을` : '상태를'} “진행 중”으로 바꿨습니다` : (n > 1 ? `${n}곳에 연결해 저장했습니다` : '저장했습니다')) + nsMsg);
 }
@@ -555,8 +555,7 @@ function feedLogMenu(anchor, l) {
   let armedDel = false;
   openMenu(anchor, () => [
     { label: '수정', onPick: () => openComposer(null, l.id) },
-    ...(S.isPlan(l) && !S.planDone(l) ? [{ label: '작업으로 기록', note: '이 계획을 초안으로 작업 이력을 쓰고 계획은 ✓', onPick: () => openComposer(PLAN_TARGET(l), null, { planId: l.id }) }] : []),
-    ...(S.isPlan(l) && S.planDone(l) ? [{ label: '완료 표시 취소', note: '카드의 예정 상자에 다시 보입니다 (목표일이 남았으면)', onPick: () => { S.updateLog(st.logs, l, { done_at: null, done_log_id: null }); persistLogs(); renderList(); renderPanel(); toast('계획 완료 표시를 취소했습니다'); } }] : []),
+    ...(S.isPlan(l) && !S.planDone(l) ? [{ label: '작업으로 기록', note: '이 계획을 초안으로 작업 이력을 쓰고, 저장하면 계획은 지움', onPick: () => openComposer(PLAN_TARGET(l), null, { planId: l.id }) }] : []),
 
     { label: armedDel ? '한 번 더 누르면 삭제' : '이력 삭제', armed: armedDel, note: S.logLinkCount(l) > 1 && armedDel ? `연결된 ${S.logLinkCount(l)}곳 모두에서 사라집니다` : '', onPick: () => {
       if (!armedDel) { armedDel = true; return 'keep'; }
@@ -576,8 +575,7 @@ function logMenu(anchor, l) {
   let armedDel = false;
   openMenu(anchor, () => [
     { label: '수정', onPick: () => openComposer(t.id, l.id) },
-    ...(S.isPlan(l) && !S.planDone(l) ? [{ label: '작업으로 기록', note: '이 계획을 초안으로 작업 이력을 쓰고 계획은 ✓', onPick: () => openComposer(PLAN_TARGET(l), null, { planId: l.id }) }] : []),
-    ...(S.isPlan(l) && S.planDone(l) ? [{ label: '완료 표시 취소', note: '카드의 예정 상자에 다시 보입니다 (목표일이 남았으면)', onPick: () => { S.updateLog(st.logs, l, { done_at: null, done_log_id: null }); persistLogs(); renderList(); renderPanel(); toast('계획 완료 표시를 취소했습니다'); } }] : []),
+    ...(S.isPlan(l) && !S.planDone(l) ? [{ label: '작업으로 기록', note: '이 계획을 초안으로 작업 이력을 쓰고, 저장하면 계획은 지움', onPick: () => openComposer(PLAN_TARGET(l), null, { planId: l.id }) }] : []),
 
     ...(S.logLinkCount(l) > 1 ? [{ label: '이 Task에서만 빼기', note: `다른 연결 ${S.logLinkCount(l) - 1}곳에는 남습니다`, onPick: () => { S.detachLog(st.logs, l, t.id); persistLogs(); renderList(); renderPanel(); toast('이 Task에서 뺐습니다', { act: 'log-undo', id: l.id + '|' + t.id, label: '실행 취소' }); } }] : []),
     { label: armedDel ? '한 번 더 누르면 삭제' : '이력 삭제', armed: armedDel, note: S.logLinkCount(l) > 1 && armedDel ? `연결된 ${S.logLinkCount(l)}곳 모두에서 사라집니다` : '', onPick: () => {
@@ -752,6 +750,7 @@ new ResizeObserver(es => {
 (async function init() {
   st.doc = await S.load();
   st.logs = await S.loadLogs();
+  const purgedPlans = S.purgeDonePlans(st.logs); // v2.8.11: 예전에 "계획 ✓"로 남긴 계획 정리 (삭제 표시라 동기화로 다른 기기에도)
   st.slips = await S.loadSlips();
   await Vault.loadVault();
   initVaultUi({ render: () => { renderList(); renderSide(); }, syncInfo: () => ({ ...Sync.getState(), resolveConflict: Sync.resolveVaultConflict }) });
@@ -763,6 +762,7 @@ new ResizeObserver(es => {
   loadPrefs();
   renderAll();
   Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, apply: applyMerged, onStatus: renderSyncLabel });
+  if (purgedPlans) persistLogs();
   initSlips();
   renderSyncLabel();
   navigator.storage?.persist?.().then(v => { settingsHtml.persisted = v; }).catch(() => {});

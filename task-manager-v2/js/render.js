@@ -172,11 +172,13 @@ export function relDayHtml(d, today) {
   return `${w === 1 ? '일주일' : w + '주'} 전`;
 }
 // V8.3: "마지막 작업"(작업 이력·직접 찍은 날)을 기준으로, 그보다 최근에 이벤트가 있으면 덧붙인다
-export function lastWorkHtml(t, today) {
+// v2.8.11: evFirst면 "이벤트 N일 전 · 마지막 작업 N일 전" 순서 (라벨 보기 한 줄 목록)
+export function lastWorkHtml(t, today, evFirst = false) {
   const lw = S.lastActivity(t), le = S.lastEventDate(t.id);
   const parts = [];
   if (lw) parts.push(`마지막 작업 ${relDayHtml(lw, today)}`);
   if (le && le > lw) parts.push(`이벤트 ${relDayHtml(le, today)}`);
+  if (evFirst) parts.reverse();
   return parts.join(' · ');
 }
 const successorsOf = t => liveTasks().filter(s => s.blocked_by === t.id);

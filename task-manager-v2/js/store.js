@@ -460,6 +460,13 @@ export function detachLog(ld, l, taskId) {
   else { l.task_ids = l.task_ids.filter(x => x !== taskId); l.updated_at = nowIso(); }
   indexLogs(ld);
 }
+// v2.8.11: "작업으로 기록"한 계획은 남기지 않는다. 예전 방식(계획 ✓로 남김)으로 남은 계획을 지운다 (삭제 표시 → 다른 기기에도 동기화)
+export function purgeDonePlans(ld) {
+  const ts = nowIso(); let n = 0;
+  for (const l of ld.logs) if (!l.deleted_at && logKind(l) === 'plan' && l.done_at) { l.deleted_at = ts; l.updated_at = ts; n++; }
+  if (n) indexLogs(ld);
+  return n;
+}
 export function deleteLog(ld, l) { l.deleted_at = nowIso(); l.updated_at = l.deleted_at; indexLogs(ld); }
 export function normalizeLogs(ld) {
   const d = { ...emptyLogs(), ...ld };

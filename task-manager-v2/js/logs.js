@@ -212,7 +212,7 @@ export function openComposer(target, editId = null, opts = {}) {
     <div class="md mdprev" id="lgPrev" hidden></div>
     ${lgNsHtml()}
     ${l ? `<p class="hint">${esc(stampText(l))}</p>` : ''}
-    ${plan ? `<p class="hint">${esc(dayLabel(plan.work_date))} 계획을 작업으로 남깁니다. 저장하면 원래 계획은 “계획 ✓”로 표시되고 카드의 예정 상자에서 빠집니다.</p>` : ''}
+    ${plan ? `<p class="hint">${esc(dayLabel(plan.work_date))} 계획을 작업으로 남깁니다. 내용을 고쳐 저장하면 이 작업 이력만 남고 원래 계획은 지워집니다.</p>` : ''}
     ${nSlip ? `<p class="hint">쪽지 ${nSlip}장을 이어 붙인 초안입니다. 다듬어서 저장하면 쪽지는 “정리됨”으로 표시됩니다. 가린 부분은 [가림]으로 바꿨습니다.</p>` : ''}
     <p class="hint">이력은 암호화되지 않습니다. 계정·고객사 네트워크 상세 같은 민감 정보는 넣지 마세요. <span class="cnt2" id="lgCount">0자</span></p>
     <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : '추가'}</button></div>

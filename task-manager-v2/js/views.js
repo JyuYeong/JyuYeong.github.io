@@ -34,7 +34,7 @@ function statChips(c, scope) {
 function taskRow(t, now, { showLabels = true, topicsOf = null } = {}) {
   const ds = S.displayStatus(t, now);
   const ls = S.taskLabels(doc(), t);
-  const lw = !S.isFin(t) && !S.isReview(t) ? lastWorkHtml(t, now.date) : '';
+  const lw = !S.isFin(t) && !S.isReview(t) ? lastWorkHtml(t, now.date, true) : '';
   const tps = topicsOf ? S.taskTopics(doc(), t).filter(g => g.label_id === topicsOf) : [];
   return `<article class="trow${S.isFin(t) ? ' fin' : ''}" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
     ${stIcon(S.iconStatus(t, now))}<span class="ub u-${t.urgency}" title="긴급도 ${esc({ urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' }[t.urgency] || '')}">${({ urgent: 'U', high: 'H', medium: 'M', low: 'L' })[t.urgency] || ''}</span>${planBadge(t, now.date)}<span class="tt">${esc(t.title)}</span>
