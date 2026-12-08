@@ -41,7 +41,7 @@ function taskRow(t, now, { showLabels = true, topicsOf = null } = {}) {
     ${tps.length ? `<span class="tps">${tps.map(g => `<span class="tpg${g.archived ? ' arch' : ''}" title="주제: ${esc(g.name)}">${ic('tag')}${esc(g.name)}</span>`).join('')}</span>` : ''}
     ${reviewBadge(t, now.date)}
     ${showLabels ? `<span class="tl3">${ls.map(dot).join('')}</span>` : ''}
-    <span class="tm">${lw ? `<span class="lw">${lw}</span>` : ''}${t.due_date ? `<span class="${ds === 'delayed' ? 'late' : ''}">마감 ${dueText(t.due_date, now.date)}</span>` : ''}</span>
+    <span class="tm">${lw ? `<span class="lw">${lw}</span>` : ''}${S.dueOf(t) ? `<span class="${ds === 'delayed' ? 'late' : ''}">${S.isReserved(t) ? '예약' : '마감'} ${dueText(S.dueOf(t), now.date)}${S.isReserved(t) && t.start_time ? ' ' + t.start_time : ''}</span>` : ''}</span>
   </article>`;
 }
 // 이력 모아 보기: Task 이력 + 라벨·주제에 직접 남긴 이력 (V5.5). "더 보기"로 늘린 개수는 화면을 옮기면 처음으로

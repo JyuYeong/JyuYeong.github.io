@@ -82,7 +82,7 @@ export function timelineHtml(t) {
   for (const l of logs) {
     if (l.work_date !== cur) {
       cur = l.work_date;
-      const over = t.due_date && cur > t.due_date ? `<em class="ov">마감 +${S.dayDiff(t.due_date, cur)}일</em>` : '';
+      const over = S.dueOf(t) && cur > S.dueOf(t) ? `<em class="ov">마감 +${S.dayDiff(S.dueOf(t), cur)}일</em>` : '';
       html += `<div class="tld" data-date="${cur}"><span>${dayLabel(cur)}</span>${over}</div>`;
     }
     html += tleHtml(l, t);
@@ -169,8 +169,8 @@ export function refreshDateNote() {
   if (!inp || !note) return;
   const d = inp.value;
   if (composer.kind === 'plan') { const n = d ? S.dayDiff(S.todayKST(), d) : -1; note.textContent = n >= 0 ? `카드에 “${relPlan(d, S.todayKST())} 예정”으로 보입니다` : ''; return; }
-  const late = composer.taskIds.map(taskById).filter(t => t && t.due_date && d > t.due_date);
-  note.textContent = late.length ? `마감 이후 ${composer.kind === 'event' ? '이벤트' : '작업'}입니다 (${late.map(t => `${t.title} +${S.dayDiff(t.due_date, d)}일`).join(', ')})` : '';
+  const late = composer.taskIds.map(taskById).filter(t => t && S.dueOf(t) && d > S.dueOf(t));
+  note.textContent = late.length ? `마감 이후 ${composer.kind === 'event' ? '이벤트' : '작업'}입니다 (${late.map(t => `${t.title} +${S.dayDiff(S.dueOf(t), d)}일`).join(', ')})` : '';
 }
 export function refreshCount() {
   const ta = $('#lgBody'), c = $('#lgCount');
@@ -208,7 +208,7 @@ export function openComposer(target, editId = null, opts = {}) {
     <div class="fsec"><span class="fl">연결 대상</span><div class="lktasks" id="lgLinked">${linkedChipsHtml()}</div>
       <input class="in xs" type="search" id="lgSearch" placeholder="라벨·주제·Task 더 연결 (기억나는 단어 아무거나)" aria-label="연결할 라벨·주제·Task 검색"><div class="lgsug" id="lgSug"></div></div>
     ${mdBarHtml()}
-    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, - 글머리, - [ ] 체크)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
+    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, ==하이라이트==, - 글머리)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
     <div class="md mdprev" id="lgPrev" hidden></div>
     ${lgNsHtml()}
     ${l ? `<p class="hint">${esc(stampText(l))}</p>` : ''}
@@ -253,7 +253,7 @@ addEventListener('resize', fitLogBody);
 
 // 서식 도구 막대 (작업 이력 창·보안메모 창 공용). 지금 열린 창의 textarea.mdin / .mdprev에 적용한다
 export const mdBarHtml = () => `<div class="mdbar" role="toolbar" aria-label="서식">
-      <button type="button" data-act="md-h" title="제목">H</button><button type="button" data-act="md-b" title="굵게"><b>B</b></button><button type="button" data-act="md-li" title="글머리">•</button><button type="button" data-act="md-ol" title="번호 목록">1.</button><button type="button" data-act="md-q" title="인용">❝</button><button type="button" data-act="md-cb" title="체크 항목">☐</button><button type="button" data-act="md-code" title="코드 (여러 줄을 고르면 코드 블록)">&lt;/&gt;</button>
+      <button type="button" data-act="md-h" title="제목">H</button><button type="button" data-act="md-b" title="굵게"><b>B</b></button><button type="button" data-act="md-hl" title="하이라이트"><span class="hlx">형</span></button><button type="button" data-act="md-li" title="글머리">•</button><button type="button" data-act="md-ol" title="번호 목록">1.</button><button type="button" data-act="md-q" title="인용">❝</button><button type="button" data-act="md-code" title="코드 (여러 줄을 고르면 코드 블록)">&lt;/&gt;</button>
       <button type="button" class="pvbtn" data-act="md-preview" aria-pressed="false">미리보기</button></div>`;
 // 서식 버튼: 선택 영역을 감싸거나 줄 앞에 기호를 붙인다
 export function mdFormat(kind) {
@@ -262,14 +262,14 @@ export function mdFormat(kind) {
   const { selectionStart: a, selectionEnd: b, value: v } = ta;
   const sel = v.slice(a, b);
   let out, ca, cb;
-  if (kind === 'b' || kind === 'code') {
+  if (kind === 'b' || kind === 'hl' || kind === 'code') {
     const multi = kind === 'code' && sel.includes('\n');
-    const w = kind === 'b' ? '**' : multi ? '```\n' : '`';
+    const w = kind === 'b' ? '**' : kind === 'hl' ? '==' : multi ? '```\n' : '`';
     const w2 = multi ? '\n```' : w;
     out = v.slice(0, a) + w + sel + w2 + v.slice(b);
     ca = a + w.length; cb = ca + sel.length;
   } else {
-    const prefix = { h: '## ', li: '- ', ol: '1. ', q: '> ', cb: '- [ ] ' }[kind];
+    const prefix = { h: '## ', li: '- ', ol: '1. ', q: '> ' }[kind];
     const ls = v.lastIndexOf('\n', a - 1) + 1;
     const block = v.slice(ls, b);
     const lines = block.split('\n').map(x => (x.startsWith(prefix) ? x.slice(prefix.length) : prefix + x));

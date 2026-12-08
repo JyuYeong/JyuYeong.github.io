@@ -7,7 +7,6 @@ export const URG_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
 export const SORT_LABEL = { due: '마감일', plan: '예정일', start: '시작일', urgency: '긴급도', created: '생성일', title: '제목' };
 export const GROUP_LABEL = { none: '없음', label: '라벨', topic: '주제', urgency: '긴급도', status: '상태', due: '마감' };
 export const DUE_LABEL = { any: '전체', overdue: '지연', today: '오늘', week: '7일 이내', none: '마감일 없음' };
-export const DEFAULT_TIME = '09:00';
 
 export const DEFAULT_Q = { text: '', statuses: [], urgencies: [], labels: [], labelMode: 'any', topics: [], due: 'any', sort: 'due', dir: 'asc', group: 'none', hideDone: true, nextStep: false, plan: false };
 

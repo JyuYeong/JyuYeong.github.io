@@ -50,9 +50,10 @@ function matches(t, now) {
   if (q.nextStep && (!hasNs(t) || S.isFin(t))) return false;
   if (q.plan && !S.nextPlan(t.id, now.date)) return false;
   if (q.due !== 'any') {
-    if (q.due === 'none') return !t.due_date;
-    if (!t.due_date) return false;
-    const diff = S.dayDiff(now.date, t.due_date);
+    const due = S.dueOf(t);
+    if (q.due === 'none') return !due;
+    if (!due) return false;
+    const diff = S.dayDiff(now.date, due);
     if (q.due === 'overdue') return S.isDelayed(t, now);
     if (q.due === 'today') return diff === 0;
     if (q.due === 'week') return diff >= 0 && diff <= 6;
@@ -102,9 +103,9 @@ function groupsOf(t, now) {
     case 'due': {
       if (S.isFin(t)) return [[9, '완료/취소']];
       if (S.isReview(t)) return [S.reviewDue(t, now.date) ? [-1, '판단할 때'] : [8, '확인 대기']];
-      if (!t.due_date) return [[4, '마감일 없음']];
+      if (!S.dueOf(t)) return [[4, '마감일 없음']];
       if (S.isDelayed(t, now)) return [[0, '지연']];
-      const d = S.dayDiff(now.date, t.due_date);
+      const d = S.dayDiff(now.date, S.dueOf(t));
       return [d === 0 ? [1, '오늘'] : d <= 6 ? [2, '7일 이내'] : [3, '이후']];
     }
   }
@@ -144,16 +145,18 @@ function topicTags(t, max = 2) {
 }
 function datesHtml(t, now) {
   const parts = [];
-  if (t.due_date) {
+  const due = S.dueOf(t), rv = S.isReserved(t);
+  if (due) {
     const late = S.isDelayed(t, now);
     let suffix = '';
     if (!S.isFin(t) && !S.isReview(t)) {
-      const diff = S.dayDiff(now.date, t.due_date);
-      suffix = diff > 0 ? ` · D-${diff}` : diff === 0 ? (late ? ' · 시간 지남' : ' · D-Day') : ` · ${-diff}일 지연`;
+      const diff = S.dayDiff(now.date, due);
+      suffix = diff > 0 ? ` · D-${diff}` : diff === 0 ? ' · D-Day' : ` · ${-diff}일 지연`;
     }
-    parts.push(`<span class="d${late ? ' late' : !S.isFin(t) && !S.isReview(t) ? ' due' : ''}">${t.due_time ? ic('clock') : ''}마감 ${md(t.due_date)}${t.due_time ? ' ' + t.due_time : ''}${suffix}</span>`);
+    const rt = S.reserveTime(t);
+    parts.push(`<span class="d${late ? ' late' : !S.isFin(t) && !S.isReview(t) ? ' due' : ''}">${rv ? ic('clock') + '예약' : '마감'} ${md(due)}${rt ? ' ' + rt : ''}${suffix}</span>`);
   }
-  if (t.start_date) parts.push(`<span class="d">시작 ${md(t.start_date)}</span>`);
+  if (t.start_date && !rv) parts.push(`<span class="d">시작 ${md(t.start_date)}</span>`);
   const n = S.logCount(t.id);
   if (n) {
     const lw = S.lastActivity(t), le = S.lastEventDate(t.id);
@@ -232,8 +235,8 @@ export function dayStripHtml(t, now) {
   return `<div class="dstrip" aria-label="날짜별 체크: ${esc(sm.text)}">${cutL ? '<span class="dcut" aria-hidden="true">…</span>' : ''}${days.map(cell).join('')}${cutR ? '<span class="dcut" aria-hidden="true">…</span>' : ''}</div>`;
 }
 function dayCalHtml(t, now) {
-  if (!t.start_date || !t.due_date) return '<p class="hint">시작일과 마감일을 모두 넣으면 표시됩니다.</p>';
-  if (t.start_date > t.due_date) return '<p class="hint">시작일이 마감일보다 늦어 표시할 수 없습니다.</p>';
+  if (!t.start_date || !S.dueOf(t)) return '<p class="hint">시작일과 마감일을 모두 넣으면 표시됩니다.</p>';
+  if (t.start_date > S.dueOf(t)) return '<p class="hint">시작일이 마감일보다 늦어 표시할 수 없습니다.</p>';
   const r = S.dcRange(t, now.date);
   let days = S.rangeDays(r.start, r.end);
   const cut = days.length > S.DC_MAX_DAYS;
@@ -400,9 +403,9 @@ function panelHtml(t) {
   const ds = S.displayStatus(t, now);
   const pred = t.blocked_by ? taskById(t.blocked_by) : null;
   const succ = successorsOf(t);
-  const allDay = !t.due_time;
+  const rv = S.isReserved(t);
   const topicsOn = S.taskLabels(doc(), t).length > 0;
-  const date = (f, label, val) => `<div class="pc"><label class="pl" for="f-${f}">${label}</label><div class="inwrap"><input class="in xs" type="date" id="f-${f}" data-f="${f}" value="${val || ''}"><button type="button" class="clr" data-act="clear-${f}" aria-label="${label} 지우기">${ic('x')}</button></div></div>`;
+  const date = (f, label, val, off = false) => `<div class="pc"><label class="pl" for="f-${f}">${label}</label><div class="inwrap"><input class="in xs" type="date" id="f-${f}" data-f="${f}" value="${val || ''}"${off ? ' disabled title="예약이 켜져 있으면 시작일이 마감일입니다"' : ''}>${off ? '' : `<button type="button" class="clr" data-act="clear-${f}" aria-label="${label} 지우기">${ic('x')}</button>`}</div></div>`;
   const gm = S.taskTopics(doc(), t).filter(g => g.memo);
   const sm = S.dayCheckSummary(t, now.date);
   return `<div class="sgrip" aria-hidden="true"></div><div class="ph">
@@ -423,13 +426,13 @@ function panelHtml(t) {
         <div class="pc w"><span class="pl" id="lbl-lb">라벨</span><button type="button" class="pv" data-act="menu-labels" aria-haspopup="menu" aria-labelledby="lbl-lb">${labelValue(t)}</button></div>
         <div class="pc w"><span class="pl" id="lbl-tp">주제</span><button type="button" class="pv" data-act="menu-topics" aria-haspopup="menu" aria-labelledby="lbl-tp"${topicsOn ? '' : ' disabled'}>${topicValue(t)}</button>
           <p class="hint gm"${gm.length ? '' : ' hidden'}>${gmHtml(t)}</p></div>
-        ${date('start_date', '시작일', t.start_date)}${date('due_date', '마감일', t.due_date)}
-        <div class="pc w timerow"><button type="button" class="sw sm" role="switch" data-act="toggle-allday" aria-checked="${allDay}"${t.due_date ? '' : ' disabled'}><i></i>종일</button>
-          <input class="in xs" type="time" data-f="due_time" aria-label="마감 시각" value="${t.due_time || ''}"${allDay || !t.due_date ? ' disabled' : ''}></div>
+        ${date('start_date', '시작일', t.start_date)}${date('due_date', '마감일', t.due_date, rv)}
+        <div class="pc w timerow"><button type="button" class="sw sm" role="switch" data-act="toggle-reserve" aria-checked="${rv}" title="시작일 하루, 시작~종료 시간에 잡힌 일정 (마감일은 시작일)"><i></i>예약</button>
+          ${rv ? `<span class="rvtime"><input class="in xs" type="time" data-f="start_time" aria-label="시작 시간" value="${t.start_time || ''}"><span aria-hidden="true">~</span><input class="in xs" type="time" data-f="end_time" aria-label="종료 시간" value="${t.end_time || ''}"></span>` : ''}</div>
         <div class="pc w"><span class="pl" id="lbl-dep">선행 Task</span><div class="selrow"><button type="button" class="pv" data-act="menu-blocker" aria-haspopup="menu" aria-labelledby="lbl-dep">${depValue(t)}</button>${pred ? `<button type="button" class="icbtn sm" data-act="clear-blocker" aria-label="선행 Task 해제">${ic('x')}</button>` : ''}</div>
           ${pred || succ.length ? `<div class="deps">${pred ? `선행<button type="button" data-act="open" data-id="${pred.id}" title="${esc(pred.title)} 열기">${esc(pred.title)}</button>` : ''}${succ.length ? `후속${succ.map(s => `<button type="button" data-act="open" data-id="${s.id}" title="${esc(s.title)} 열기">${esc(s.title)}</button>`).join('')}` : ''}</div>` : ''}</div>
         <div class="pc w"><label class="pl" for="f-memo">메모</label><textarea class="in xs memoin" id="f-memo" data-f="memo" maxlength="200" rows="1" enterkeyhint="done">${esc(t.memo)}</textarea></div>
-      </div>` : `<p class="psum">${[S.taskLabels(doc(), t).map(l => l.name).join(', ') || '미분류', t.start_date ? '시작 ' + md(t.start_date) : '', t.due_date ? '마감 ' + md(t.due_date) + (t.due_time ? ' ' + t.due_time : '') : ''].filter(Boolean).map(esc).join(' · ')}</p>`}
+      </div>` : `<p class="psum">${[S.taskLabels(doc(), t).map(l => l.name).join(', ') || '미분류', rv ? (t.start_date ? '예약 ' + md(t.start_date) + (S.reserveTime(t) ? ' ' + S.reserveTime(t) : '') : '') : [t.start_date ? '시작 ' + md(t.start_date) : '', t.due_date ? '마감 ' + md(t.due_date) : ''].filter(Boolean).join(' · ')].filter(Boolean).map(esc).join(' · ')}</p>`}
     </section>
 
     <section class="psec" id="msSec">${msPanelHtml(t)}</section>

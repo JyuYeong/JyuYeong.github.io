@@ -3,7 +3,7 @@ import * as S from './store.js';
 import * as Sync from './sync.js';
 import * as Vault from './vault.js';
 import { initVaultUi } from './vaultui.js';
-import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, DEFAULT_TIME, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
+import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml } from './render.js';
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
@@ -216,13 +216,24 @@ document.addEventListener('click', async e => {
     case 'clear-start_date': case 'clear-due_date': {
       if (!cur) break;
       const f = act.slice(6);
-      const pd = cur.due_date, pt = cur.due_time;
+      const pd = S.dueOf(cur);
       cur[f] = null;
-      if (f === 'due_date') { cur.due_time = null; S.noteDueChange(cur, pd, pt); }
+      if (f === 'due_date') cur.due_time = null;
+      S.noteDueChange(cur, pd, null); // 예약 Task는 시작일이 마감이라 시작일을 지워도 마감이 바뀐다
       touch(cur); renderPanel();
       break;
     }
-    case 'toggle-allday': if (cur && cur.due_date) { const pt = cur.due_time; cur.due_time = pt ? null : DEFAULT_TIME; S.noteDueChange(cur, cur.due_date, pt); touch(cur); renderPanel(); } break;
+    case 'toggle-reserve': { // v2.8.12 예약: 켜면 마감일을 비우고(시작일이 마감) 시작~종료 시간을 넣는다
+      if (!cur) break;
+      const pd = S.dueOf(cur);
+      cur.reserve = !cur.reserve;
+      cur.due_date = null; cur.due_time = null;
+      if (cur.reserve) { if (!cur.start_date) cur.start_date = S.todayKST(); }
+      else { cur.start_time = null; cur.end_time = null; }
+      S.noteDueChange(cur, pd, null);
+      touch(cur); renderPanel('[data-act="toggle-reserve"]');
+      break;
+    }
     case 'toggle-props': st.ui.propsOpen = !st.ui.propsOpen; savePrefs(); renderPanel('[data-act="toggle-props"]'); break;
     case 'toggle-cal': st.ui.calOpen = !st.ui.calOpen; savePrefs(); renderPanel('[data-act="toggle-cal"]'); break;
     case 'toggle-daycheck': if (cur) { cur.day_check = !cur.day_check; if (cur.day_check) st.ui.calOpen = true; touch(cur); renderPanel('[data-act="toggle-daycheck"]'); } break;
@@ -402,7 +413,7 @@ document.addEventListener('click', async e => {
     case 'log-new-for': openComposer({ labelIds: el.dataset.label ? [el.dataset.label] : [], topicIds: el.dataset.topic ? [el.dataset.topic] : [] }); break;
     case 'feed-log-menu': { const l = S.logById(st.logs, id); if (l) feedLogMenu(el, l); break; }
     case 'feed-more': feedMore(); renderList(); break;
-    case 'md-h': case 'md-b': case 'md-li': case 'md-ol': case 'md-q': case 'md-cb': case 'md-code': mdFormat(act.slice(3)); break;
+    case 'md-h': case 'md-b': case 'md-li': case 'md-ol': case 'md-q': case 'md-hl': case 'md-code': mdFormat(act.slice(3)); break;
     case 'md-preview': togglePreview(el); break;
     case 'lg-kind': setKind(el.dataset.v); break;
     case 'plan-done': { const l = S.logById(st.logs, id); if (l && S.isPlan(l) && !S.planDone(l)) openComposer(PLAN_TARGET(l), null, { planId: l.id }); break; }
@@ -449,14 +460,14 @@ document.addEventListener('change', e => {
   if (!t) return;
   const v = e.target.value;
   if (f === 'title' && !v.trim()) { e.target.value = t.title; return; }
-  const pd = t.due_date, pt = t.due_time;
+  const pd = S.dueOf(t);
   if (f === 'start_date' || f === 'due_date') {
     t[f] = v || null;
-    if (f === 'due_date' && !v) t.due_time = null;
-    if (f === 'due_date') S.noteDueChange(t, pd, pt);
+    if (f === 'due_date') t.due_time = null; // 마감 시각은 v2.8.12부터 쓰지 않는다
+    S.noteDueChange(t, pd, null);
     touch(t); renderPanel();
   } else if (f === 'review_on') { t.review_on = v || null; touch(t); renderPanel();
-  } else if (f === 'due_time') { t.due_time = v || null; S.noteDueChange(t, pd, pt); touch(t); renderPanel(); }
+  } else if (f === 'start_time' || f === 'end_time') { t[f] = v || null; touch(t); renderPanel(); }
 });
 
 // ---------- 다이얼로그 입력 ----------

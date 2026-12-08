@@ -54,25 +54,33 @@ export function compareTier(a, b) {
   if (x === 0 || x === 2) { const p = a.review_on || '9999', q = b.review_on || '9999'; if (p !== q) return p < q ? -1 : 1; }
   return 0;
 }
+// 예약 (v2.8.12): 시작일 하루에 시작~종료 시간으로 잡힌 일정. 마감일은 따로 두지 않고(null) 시작일이 곧 마감일이다
+// - 판정은 날짜로만 한다: 종료 시간이 지나도 그날이 끝나기 전까지는 "오늘 마감"
+// - 예전 마감 시각(due_time)은 더 쓰지 않는다 (값이 남아 있어도 표시·판정에 쓰지 않음)
+export const isReserved = t => !!t.reserve;
+export const dueOf = t => (t.reserve ? t.start_date : t.due_date) || null;
+export const reserveTime = t => (t.reserve && (t.start_time || t.end_time) ? `${t.start_time || ''}~${t.end_time || ''}` : '');
 export function isDelayed(t, now = nowKST()) {
-  if (isFin(t) || isReview(t) || !t.due_date) return false;
-  if (t.due_date < now.date) return true;
-  return t.due_date === now.date && !!t.due_time && t.due_time < now.time;
+  const due = dueOf(t);
+  if (isFin(t) || isReview(t) || !due) return false;
+  return due < now.date;
 }
 export const displayStatus = (t, now) => (isDelayed(t, now) ? 'delayed' : t.status);
 
 export function compareDefault(a, b) {
   const tier = compareTier(a, b);
   if (tier) return tier;
-  if (a.due_date !== b.due_date) {
-    if (!a.due_date) return 1;
-    if (!b.due_date) return -1;
-    return a.due_date < b.due_date ? -1 : 1;
+  const da = dueOf(a), db = dueOf(b);
+  if (da !== db) {
+    if (!da) return 1;
+    if (!db) return -1;
+    return da < db ? -1 : 1;
   }
-  if (a.due_time !== b.due_time) {
-    if (!a.due_time) return -1; // 종일이 먼저
-    if (!b.due_time) return 1;
-    return a.due_time < b.due_time ? -1 : 1;
+  const ta = a.reserve ? a.start_time || '' : '', tb = b.reserve ? b.start_time || '' : '';
+  if (ta !== tb) {
+    if (!ta) return -1; // 시간 없는 것이 먼저, 예약은 시작 시간 순
+    if (!tb) return 1;
+    return ta < tb ? -1 : 1;
   }
   const u = URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency];
   if (u) return u;
@@ -174,6 +182,7 @@ export function createTask(doc, fields = {}) {
     label_ids: [], topic_ids: [],
     status: 'todo', urgency: 'medium',
     start_date: todayKST(), due_date: null, due_time: null,
+    reserve: false, start_time: null, end_time: null, // v2.8.12 예약: 시작일 하루, 시작~종료 시간
     blocked_by: null, review_on: null, review_kind: null,
     day_check: false, marked_days: [],
     milestones: [], // V5.6: [{ id, name, done: 'YYYY-MM-DD'|null, added, log_id }]
@@ -195,8 +204,9 @@ export const taskById = (doc, id) => doc.tasks.find(t => t.id === id && !t.delet
 const DUE_DAY_SHIFT_MS = 2 * 3600 * 1000; // KST(+9h) − 7h = UTC +2h
 export const dueDay = v => { const ms = typeof v === 'number' ? v : Date.parse(v); return isNaN(ms) ? '' : new Date(ms + DUE_DAY_SHIFT_MS).toISOString().slice(0, 10); };
 export const dueKey = (d, tm) => (d ? (tm ? `${d} ${tm}` : d) : null);
+// v2.8.12: 예약 Task는 시작일이 마감이므로 dueOf(t)로 비교한다 (호출하는 쪽도 바꾸기 전 dueOf(t)를 넘긴다)
 export function noteDueChange(t, prevDate, prevTime) {
-  const from = dueKey(prevDate, prevTime), to = dueKey(t.due_date, t.due_time);
+  const from = dueKey(prevDate, prevTime), to = dueKey(dueOf(t), null);
   if (from === to) return;
   const now = Date.now(), at = new Date(now).toISOString(), day = dueDay(now);
   if (t.created_at && dueDay(t.created_at) === day) return;
@@ -256,7 +266,7 @@ export function wouldCycle(doc, taskId, predId) {
 // ---------- 날짜별 체크 ----------
 // 손댄 날 = marked_days(직접 찍은 날) ∪ 작업 이력의 작업일
 export const DC_MAX_DAYS = 120;
-export const dayCheckOn = t => !!t.day_check && !!t.start_date && !!t.due_date && t.start_date <= t.due_date;
+export const dayCheckOn = t => !!t.day_check && !!t.start_date && !!dueOf(t) && t.start_date <= dueOf(t);
 export const hasLogOn = (t, date) => !!logIdx.get(t.id)?.has(date);
 export const isWorked = (t, date) => t.marked_days.includes(date) || hasLogOn(t, date);
 export function toggleMarked(t, date) {
@@ -269,12 +279,12 @@ export function toggleMarked(t, date) {
 // 표시 범위: 시작~마감. 지연 중이면 오늘까지, 마감 뒤에 완료했으면 완료일까지 늘린다
 export function dcRange(t, today = todayKST()) {
   if (!dayCheckOn(t)) return null;
-  let end = t.due_date;
+  let end = dueOf(t);
   if (!isFin(t) && !isReview(t) && today > end) end = today;
   if (t.status === 'done') { const c = kstDateOf(t.completed_at); if (c && c > end) end = c; }
-  return { start: t.start_date, due: t.due_date, end };
+  return { start: t.start_date, due: dueOf(t), end };
 }
-export const isOver = (t, date) => !!t.due_date && date > t.due_date;
+export const isOver = (t, date) => !!dueOf(t) && date > dueOf(t);
 export function workedIn(t, from, to) {
   const set = new Set(t.marked_days);
   logIdx.get(t.id)?.forEach((_, d) => set.add(d));

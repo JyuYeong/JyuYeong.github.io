@@ -225,3 +225,57 @@ export function download(name, text, type = 'application/json') {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+// ---------- 휴대폰·폴드: 쓰고 있는 줄을 키보드·서식 버튼 줄보다 위에 (v2.8.12) ----------
+// 작업 이력·쪽지·보안메모에서 화면 맨 아래 줄을 쓰면 키보드 위 툴바나 서식 버튼 줄에 가려지던 문제.
+// 입력할 때마다 커서 줄이 보이는 영역 바닥에서 CARET_GAP 이상 떨어지도록 스크롤한다 (터치 기기만)
+const coarsePointer = matchMedia('(pointer: coarse)');
+const CARET_GAP = 96;
+// textarea 안 커서 줄의 아래쪽 위치(화면 기준). 같은 글꼴·폭의 보이지 않는 복제 상자로 잰다
+function caretBottom(ta) {
+  const cs = getComputedStyle(ta), m = document.createElement('div');
+  for (const k of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'textIndent', 'tabSize'])
+    m.style[k] = cs[k];
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+  m.textContent = ta.value.slice(0, ta.selectionEnd);
+  const mk = document.createElement('span');
+  mk.textContent = '​';
+  m.append(mk);
+  document.body.append(m);
+  const y = mk.offsetTop + mk.offsetHeight + parseFloat(cs.borderTopWidth);
+  m.remove();
+  const r = ta.getBoundingClientRect();
+  return Math.min(r.top + y - ta.scrollTop, r.bottom);
+}
+function scrollBox(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p;
+  }
+  return null;
+}
+export function keepCaretUp() {
+  const ta = document.activeElement;
+  if (!coarsePointer.matches || !ta || ta.tagName !== 'TEXTAREA') return;
+  const vv = globalThis.visualViewport;
+  const bottom = vv ? Math.min(innerHeight, vv.offsetTop + vv.height) : innerHeight;
+  let limit = bottom - CARET_GAP;
+  // 서식 버튼 줄(쪽지·보안메모)이 쓰는 줄과 같은 높이이거나 아래에 떠 있으면 그 위로
+  const tr = ta.getBoundingClientRect();
+  for (const bar of document.querySelectorAll('#slBar, #vmBar')) {
+    if (bar.hidden || !bar.offsetParent) continue;
+    const br = bar.getBoundingClientRect();
+    if (br.top >= tr.top && br.top < bottom) limit = Math.min(limit, br.top - 16);
+  }
+  let over = Math.ceil(caretBottom(ta) - limit);
+  for (let box = scrollBox(ta); box && over > 0; box = scrollBox(box)) {
+    const before = box.scrollTop;
+    box.scrollTop += over;
+    over -= box.scrollTop - before;
+  }
+}
+let caretRaf = 0;
+const queueCaret = () => { if (!caretRaf) caretRaf = requestAnimationFrame(() => { caretRaf = 0; keepCaretUp(); }); };
+document.addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA') queueCaret(); });
+document.addEventListener('focusin', e => { if (e.target.tagName === 'TEXTAREA') setTimeout(queueCaret, 300); }); // 키보드가 다 올라온 뒤
+globalThis.visualViewport?.addEventListener('resize', queueCaret);
