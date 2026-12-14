@@ -186,8 +186,9 @@ export function createTask(doc, fields = {}) {
     blocked_by: null, review_on: null, review_kind: null,
     day_check: false, marked_days: [],
     milestones: [], // V5.6: [{ id, name, done: 'YYYY-MM-DD'|null, added, log_id }]
-    due_history: [], // V5.8: 마감 변경 이력 [{ at, from, to }]
-    next_step: null, // V7.7: 다음 스텝 { text, set_at } | null (Task당 한 건)
+    due_history: [], // V5.8: 마감 변경 이력 [{ at, from, to, why? }] (why: v2.8.13 변경 사유)
+    next_step: null, // V7.7: 다음 스텝 { text, set_at } | null (Task당 한 건) → v2.8.13: { id, text, set_at }, steps 중 지정한 줄
+    steps: [], // v2.8.13 Next step 목록 [{ id, text, done_at, at }]
     created_at: ts, updated_at: ts, completed_at: null, deleted_at: null,
     ...fields,
   };
@@ -205,20 +206,32 @@ const DUE_DAY_SHIFT_MS = 2 * 3600 * 1000; // KST(+9h) − 7h = UTC +2h
 export const dueDay = v => { const ms = typeof v === 'number' ? v : Date.parse(v); return isNaN(ms) ? '' : new Date(ms + DUE_DAY_SHIFT_MS).toISOString().slice(0, 10); };
 export const dueKey = (d, tm) => (d ? (tm ? `${d} ${tm}` : d) : null);
 // v2.8.12: 예약 Task는 시작일이 마감이므로 dueOf(t)로 비교한다 (호출하는 쪽도 바꾸기 전 dueOf(t)를 넘긴다)
+// v2.8.13: 기록(새 줄 또는 같은 날 합친 줄)이 남으면 그 항목을, 남지 않으면 null을 돌려준다 → 사유 입력 창을 띄울지 판단.
+//   항목의 why(변경 사유, 선택)는 같은 날 합쳐도 그대로 둔다
 export function noteDueChange(t, prevDate, prevTime) {
   const from = dueKey(prevDate, prevTime), to = dueKey(dueOf(t), null);
-  if (from === to) return;
+  if (from === to) return null;
   const now = Date.now(), at = new Date(now).toISOString(), day = dueDay(now);
-  if (t.created_at && dueDay(t.created_at) === day) return;
+  if (t.created_at && dueDay(t.created_at) === day) return null;
   const h = Array.isArray(t.due_history) ? t.due_history : (t.due_history = []);
   const last = h[h.length - 1];
   if (last && dueDay(last.at) === day && last.to === from) {
     last.to = to; last.at = at;
-    if (last.from === last.to) h.pop();
-    return;
+    if (last.from === last.to) { h.pop(); return null; }
+    return last;
   }
-  if (!from && !h.length) return;
-  h.push({ at, from, to });
+  if (!from && !h.length) return null;
+  const e = { at, from, to };
+  h.push(e);
+  return e;
+}
+export const DUE_WHY_MAX = 60;
+export function setDueWhy(t, at, text) {
+  const e = (t.due_history || []).find(x => x.at === at);
+  if (!e) return false;
+  const v = String(text || '').replace(/\s+/g, ' ').trim().slice(0, DUE_WHY_MAX);
+  if (v) e.why = v; else delete e.why;
+  return true;
 }
 // Task에 붙은 라벨 (라벨 순서대로, 지워진 것 제외)
 export function taskLabels(doc, t) {

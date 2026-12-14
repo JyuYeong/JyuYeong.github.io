@@ -5,9 +5,9 @@ import * as Vault from './vault.js';
 import { initVaultUi } from './vaultui.js';
 import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
-import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml } from './render.js';
+import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml, dueTxt } from './render.js';
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
-import { applyLgNs } from './ns.js';
+import { applyLgNs, lgNsMsg } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
 import { markFiled, initSlips } from './slips.js';
@@ -219,8 +219,8 @@ document.addEventListener('click', async e => {
       const pd = S.dueOf(cur);
       cur[f] = null;
       if (f === 'due_date') cur.due_time = null;
-      S.noteDueChange(cur, pd, null); // 예약 Task는 시작일이 마감이라 시작일을 지워도 마감이 바뀐다
-      touch(cur); renderPanel();
+      const de = S.noteDueChange(cur, pd, null); // 예약 Task는 시작일이 마감이라 시작일을 지워도 마감이 바뀐다
+      touch(cur); renderPanel(); askDueWhy(cur, de);
       break;
     }
     case 'toggle-reserve': { // v2.8.12 예약: 켜면 마감일을 비우고(시작일이 마감) 시작~종료 시간을 넣는다
@@ -230,8 +230,18 @@ document.addEventListener('click', async e => {
       cur.due_date = null; cur.due_time = null;
       if (cur.reserve) { if (!cur.start_date) cur.start_date = S.todayKST(); }
       else { cur.start_time = null; cur.end_time = null; }
-      S.noteDueChange(cur, pd, null);
-      touch(cur); renderPanel('[data-act="toggle-reserve"]');
+      const de = S.noteDueChange(cur, pd, null);
+      touch(cur); renderPanel('[data-act="toggle-reserve"]'); askDueWhy(cur, de);
+      break;
+    }
+    case 'due-why': { // v2.8.13 마감 변경 이력 줄을 누르면 사유 적기·고치기
+      const e = cur && (cur.due_history || []).find(x => x.at === el.dataset.at);
+      if (e) askDueWhy(cur, e);
+      break;
+    }
+    case 'due-why-pick': { // 자주 쓰는 사유는 한 번 누르면 바로 저장
+      const f = el.closest('form');
+      if (f) { f.elements.why.value = el.dataset.v; f.requestSubmit(); }
       break;
     }
     case 'toggle-props': st.ui.propsOpen = !st.ui.propsOpen; savePrefs(); renderPanel('[data-act="toggle-props"]'); break;
@@ -464,8 +474,8 @@ document.addEventListener('change', e => {
   if (f === 'start_date' || f === 'due_date') {
     t[f] = v || null;
     if (f === 'due_date') t.due_time = null; // 마감 시각은 v2.8.12부터 쓰지 않는다
-    S.noteDueChange(t, pd, null);
-    touch(t); renderPanel();
+    const de = S.noteDueChange(t, pd, null);
+    touch(t); renderPanel(); askDueWhy(t, de);
   } else if (f === 'review_on') { t.review_on = v || null; touch(t); renderPanel();
   } else if (f === 'start_time' || f === 'end_time') { t[f] = v || null; touch(t); renderPanel(); }
 });
@@ -543,7 +553,7 @@ function saveLog(f) {
   // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("이벤트"·"계획"은 상태를 바꾸지 않음)
   const moved = kind === 'work' ? ids.map(taskById).filter(t => t.status === 'todo') : [];
   moved.forEach(t => { t.status = 'in_progress'; t.completed_at = null; t.updated_at = now(); });
-  // V7.7 다음 스텝 (연결 Task가 하나일 때만 입력칸이 보인다)
+  // V7.7 다음 스텝 → v2.8.13 Next step (연결 Task가 하나일 때만 입력칸이 보인다)
   const nsT = kind === 'plan' ? null : applyLgNs();
   if (nsT) nsT.updated_at = now();
   if (moved.length || nsT) persist();
@@ -552,7 +562,7 @@ function saveLog(f) {
   renderList(); renderPanel();
   const lid = l.id;
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
-  const nsMsg = nsT ? (nsT.next_step ? ' · 다음 스텝 갱신' : ' · 다음 스텝 내림') : '';
+  const nsMsg = nsT ? ' · ' + lgNsMsg() : '';
   if (filedN) { toast(`저장했습니다 · 쪽지 ${filedN}장 정리됨`); return; }
   if (plan) { toast('작업으로 기록했습니다 · 계획은 지웠습니다' + nsMsg); return; }
   if (kind === 'plan') { toast(`계획을 저장했습니다 · ${relPlan(date, S.todayKST())} 예정`); return; }
@@ -597,11 +607,36 @@ function logMenu(anchor, l) {
   ]);
 }
 
+// ---------- 마감 변경 사유 (v2.8.13) ----------
+// 마감 변경이 이력에 남으면(만든 날·처음 정함·같은 날 원래대로 되돌림은 제외) 바로 사유를 묻는다. 닫으면 사유 없이 남고,
+// 나중에 상세 맨 아래 이력 줄을 눌러 적을 수 있다. 같은 날 다시 고치면 앞서 적은 사유가 미리 채워진다
+const DUE_WHY_PRESETS = ['오늘 시간 부족', '다른 일 우선', '회신·자료 대기', '일정 재조율'];
+function askDueWhy(t, e) {
+  if (!t || !e) return;
+  const fd = e.from && e.from.slice(0, 10), td = e.to && e.to.slice(0, 10);
+  const n = fd && td ? S.dayDiff(fd, td) : 0;
+  const delta = n ? ` <span class="${n > 0 ? 'late' : ''}">(${n > 0 ? '+' : '−'}${Math.abs(n)}일)</span>` : '';
+  openDlg('duewhy', '마감 변경 사유', `<form id="dueWhyForm" class="dwhy" data-task="${t.id}" data-at="${esc(e.at)}" autocomplete="off">
+    <p class="chg">${esc(t.title)}<br>${esc(dueTxt(e.from))} → ${esc(dueTxt(e.to))}${delta}</p>
+    <input class="in" name="why" maxlength="${S.DUE_WHY_MAX}" placeholder="왜 바꾸나요? (짧게)" aria-label="변경 사유" enterkeyhint="done" value="${esc(e.why || '')}">
+    <div class="chips2">${DUE_WHY_PRESETS.map(v => `<button type="button" class="chip" data-act="due-why-pick" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>
+    <div class="acts"><button type="button" class="btn" data-act="close-dlg">${e.why ? '닫기' : '사유 없이'}</button><button type="submit" class="btn primary">저장</button></div>
+  </form>`);
+  const inp = $('#dueWhyForm input');
+  inp.focus(); inp.select();
+}
+
 dlg.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
   if (f.id === 'logForm') { saveLog(f); return; }
   const fd = new FormData(f);
+  if (f.id === 'dueWhyForm') {
+    const t = taskById(f.dataset.task);
+    if (t && S.setDueWhy(t, f.dataset.at, fd.get('why'))) { touch(t); if (st.ui.selectedId === t.id) renderPanel(); }
+    dlg.close();
+    return;
+  }
   if (f.id === 'holForm') {
     const r = S.addHoliday(doc(), fd.get('date'), fd.get('name'));
     if (r.error) { toast(r.error); return; }

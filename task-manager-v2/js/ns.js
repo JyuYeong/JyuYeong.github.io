@@ -1,108 +1,273 @@
-// V7.7 다음 스텝: Task마다 "다시 열면 바로 이어서 할 일" 한 건. 띄움(값 있음) / 내림(null)만 있고 완료 표시는 없다
-// t.next_step = { text, set_at } | null — 교체는 덮어쓰기, 지난 값은 남기지 않는다(흐름은 작업 이력에 남음)
-// Task가 완료·취소되면 touch()에서 자동으로 내린다
+// V7.7 다음 스텝 → v2.8.13 Next step 목록: Task마다 마일스톤보다 작은 "행동 조각"을 여러 줄 적어 두고, 했는지만 체크한다
+// t.steps = [{ id, text, done_at, at }] — 배열 순서가 보이는 순서. 체크하면 done_at, 아래 "완료 N개"로 접힌다
+// t.next_step = { id, text, set_at } | null — 목록 중 "지금 바로 할 것"으로 지정한 한 줄(카드 칩·필터·작업 이력 창에서 씀)
+//   지정한 줄을 체크·삭제하면 지정이 풀린다(다음 줄을 자동으로 올리지 않는다). Task가 완료·취소되면 touch()에서 지정만 내린다
+// 작업 이력과는 연동하지 않는다
 import * as S from './store.js';
 import { st, selTask, taskById, persist } from './state.js';
-import { $, esc, ic, toast } from './util.js';
+import { $, esc, ic, toast, openMenu } from './util.js';
 import { touch, renderPanel, renderSide } from './render.js';
 
-export const NS_MAX = 80;
-export const nsOf = t => (t && t.next_step && t.next_step.text ? t.next_step : null);
-export const hasNs = t => !!nsOf(t);
-// 값이 바뀌었으면 true. 빈 문자열이면 내린다
-export function setNs(t, text) {
-  const v = String(text || '').replace(/\s+/g, ' ').trim().slice(0, NS_MAX);
-  const cur = nsOf(t);
-  if (!v) { if (!cur) return false; t.next_step = null; return true; }
-  if (cur && cur.text === v) return false;
-  t.next_step = { text: v, set_at: new Date().toISOString() };
+export const NS_MAX = 50;
+const newId = () => 'N' + Math.random().toString(36).slice(2, 8);
+const clean = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, NS_MAX);
+
+// ---------- 데이터 ----------
+// V7.7 때 만든 next_step(id 없음)은 목록 첫 줄로 옮긴다. id를 set_at에서 만들어 기기마다 같은 값이 되게 한다
+export function stepsOf(t) {
+  if (!t) return [];
+  if (!Array.isArray(t.steps)) t.steps = [];
+  const ns = t.next_step;
+  if (ns && ns.text && !ns.id) {
+    const id = 'N' + (Date.parse(ns.set_at) || 0).toString(36);
+    if (!t.steps.some(s => s.id === id)) t.steps.unshift({ id, text: ns.text, done_at: null, at: ns.set_at || null });
+    ns.id = id;
+  }
+  return t.steps;
+}
+export const openSteps = t => stepsOf(t).filter(s => !s.done_at);
+export const nsOf = t => { stepsOf(t); return t && t.next_step && t.next_step.text ? t.next_step : null; };
+// 필터 "Next step 있는 Task만": 지정한 줄이 있거나 남은 줄이 있으면
+export const hasNs = t => !!nsOf(t) || openSteps(t).length > 0;
+const stepById = (t, id) => stepsOf(t).find(s => s.id === id) || null;
+const isPin = (t, s) => !!(s && nsOf(t) && t.next_step.id === s.id);
+
+function addSteps(t, texts) {
+  const add = texts.map(clean).filter(Boolean).map(text => ({ id: newId(), text, done_at: null, at: new Date().toISOString() }));
+  if (!add.length) return 0;
+  const a = stepsOf(t);
+  // 남은 줄의 맨 끝(완료된 줄보다 앞)에 넣는다
+  let i = a.length;
+  while (i > 0 && a[i - 1].done_at) i--;
+  a.splice(i, 0, ...add);
+  return add.length;
+}
+function pin(t, s) {
+  t.next_step = { id: s.id, text: s.text, set_at: new Date().toISOString() };
+  const a = stepsOf(t);
+  a.splice(a.indexOf(s), 1);
+  a.unshift(s);
+}
+const unpin = t => { t.next_step = null; };
+function check(t, s) { s.done_at = new Date().toISOString(); if (isPin(t, s)) unpin(t); }
+function uncheck(t, s) {
+  s.done_at = null;
+  const a = stepsOf(t);
+  a.splice(a.indexOf(s), 1);
+  let i = a.length;
+  while (i > 0 && a[i - 1].done_at) i--;
+  a.splice(i, 0, s);
+}
+function rename(t, s, text) {
+  const v = clean(text);
+  if (!v || v === s.text) return false;
+  s.text = v;
+  if (isPin(t, s)) t.next_step.text = v;
   return true;
 }
+function remove(t, s) {
+  if (isPin(t, s)) unpin(t);
+  const a = stepsOf(t);
+  a.splice(a.indexOf(s), 1);
+}
+// 남은 줄의 새 순서(id 배열)
+function reorder(t, ids) {
+  const a = stepsOf(t);
+  const open = ids.map(id => a.find(s => s.id === id && !s.done_at)).filter(Boolean);
+  t.steps = [...open, ...a.filter(s => !open.includes(s))];
+}
+
 const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.todayKST().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
 function ageText(ns) {
   const d = ns.set_at ? S.kstDateOf(ns.set_at) : '';
   if (!d) return '';
   const n = S.dayDiff(d, S.todayKST());
-  return n <= 0 ? '오늘 정함' : `${md(d)} · ${n}일 전`;
+  return n <= 0 ? '오늘 지정' : `${md(d)} · ${n}일 전`;
 }
 
 // ---------- 목록 카드 (마일스톤 줄 오른쪽, 좁으면 아래 줄) ----------
 export function nsChipHtml(t) {
-  const ns = nsOf(t);
-  if (!ns || S.isFin(t)) return '';
-  return `<span class="nsc" title="다음 스텝: ${esc(ns.text)}">${ic('play')}<span class="nst">${esc(ns.text)}</span></span>`;
+  if (S.isFin(t)) return '';
+  const ns = nsOf(t), n = openSteps(t).length;
+  const chip = ns ? `<span class="nsc" title="Next step: ${esc(ns.text)}">${ic('play')}<span class="nst">${esc(ns.text)}</span></span>` : '';
+  const cnt = n ? `<span class="nscn" title="Next step 남은 ${n}개"><i aria-hidden="true"></i>${n}</span>` : '';
+  return chip + cnt;
 }
 
 // ---------- 상세 ----------
-let editFor = null; // 편집 중인 Task ID
+let editFor = null, editId = null; // 글을 고치는 중인 Task·줄
+let doneOpen = false;              // "완료 N개" 펼침 (이 화면에서만 기억)
+let dragging = false;
+function openRow(t, s) {
+  const p = isPin(t, s);
+  const body = editFor === t.id && editId === s.id
+    ? `<input class="in xs" id="nsEd" maxlength="${NS_MAX}" value="${esc(s.text)}" aria-label="고칠 내용" enterkeyhint="done">`
+    : `<button type="button" class="nsv" data-act="ns-ed" data-sid="${s.id}" title="눌러서 고치기">${p ? ic('play', '', 'nspin') : ''}${esc(s.text)}</button>${p ? `<span class="nsage">${ageText(t.next_step)}</span>` : ''}`;
+  return `<li class="nsi${p ? ' pin' : ''}" data-sid="${s.id}">
+    <span class="tdgrip" data-grip title="끌어서 순서 변경 (Alt+↑/↓)">${ic('grip')}</span>
+    <button type="button" class="tdck" data-act="ns-ck" data-sid="${s.id}" aria-label="“${esc(s.text)}” 완료"></button>
+    <div class="nsb">${body}</div>
+    <button type="button" class="icbtn xs" data-act="ns-menu" data-sid="${s.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
+  </li>`;
+}
+function doneRow(s) {
+  return `<li class="nsi fin" data-sid="${s.id}">
+    <button type="button" class="tdck on" data-act="ns-unck" data-sid="${s.id}" aria-label="“${esc(s.text)}” 완료 취소">${ic('check')}</button>
+    <div class="nsb"><span class="nsv">${esc(s.text)}</span></div>
+    <button type="button" class="icbtn xs" data-act="ns-del" data-sid="${s.id}" aria-label="삭제">${ic('x')}</button>
+  </li>`;
+}
 export function nsPanelHtml(t) {
-  const ns = nsOf(t);
   if (S.isFin(t)) return ''; // 끝난 Task에는 보이지 않는다
-  if (editFor === t.id) {
-    return `<div class="nsrow ed"><span class="nsh">${ic('play')}다음 스텝</span>
-      <input class="in xs" id="nsIn" maxlength="${NS_MAX}" value="${esc(ns ? ns.text : '')}" placeholder="예: 센서 파일 테스트" aria-label="다음 스텝" enterkeyhint="done">
-      <button type="button" class="btn xs primary" data-act="ns-save">저장</button><button type="button" class="btn xs" data-act="ns-cancel">취소</button></div>`;
-  }
-  if (!ns) return `<button type="button" class="nsadd" data-act="ns-edit">${ic('plus')}다음 스텝</button>`;
-  return `<div class="nsrow"><span class="nsh">${ic('play')}다음 스텝</span>
-    <button type="button" class="nsv" data-act="ns-edit" title="눌러서 바꾸기">${esc(ns.text)}</button>
-    <span class="nsage">${ageText(ns)}</span>
-    <span class="nsbtns"><button type="button" class="btn xs" data-act="ns-today" title="오늘 할 일에 이 Task 연결로 추가">${ic('today')}오늘 할 일로</button>
-    <button type="button" class="icbtn xs" data-act="ns-edit" aria-label="다음 스텝 바꾸기">${ic('edit')}</button>
-    <button type="button" class="icbtn xs" data-act="ns-clear" aria-label="다음 스텝 내리기" title="내리기">${ic('x')}</button></span></div>`;
+  const open = openSteps(t);
+  const done = stepsOf(t).filter(s => s.done_at).sort((a, b) => (b.done_at > a.done_at ? 1 : -1));
+  return `<div class="nshd"><span class="nsh">${ic('play')}Next step</span>${open.length ? `<span class="nscount">${open.length}개 남음</span>` : ''}</div>
+    ${open.length ? `<ul class="nslist" id="nsList">${open.map(s => openRow(t, s)).join('')}</ul>` : ''}
+    <input class="in xs nsaddin" id="nsAdd" maxlength="${NS_MAX}" placeholder="+ 할 일 조각 (Enter로 추가, 여러 줄 붙여 넣기 가능)" aria-label="Next step 추가" enterkeyhint="enter">
+    ${done.length ? `<button type="button" class="nsfold" data-act="ns-fold" aria-expanded="${doneOpen}">${ic('chev')}완료 ${done.length}개</button>
+      ${doneOpen ? `<ul class="nslist">${done.map(doneRow).join('')}</ul>` : ''}` : ''}`;
 }
 const refreshSec = focusSel => {
   const t = selTask(), sec = $('#nsSec');
   if (!t || !sec) return renderPanel();
   sec.innerHTML = nsPanelHtml(t);
-  if (focusSel) { const el = $(`#nsSec ${focusSel}`); el?.focus(); if (el?.select) el.select(); }
+  if (focusSel) { const el = $(`#nsSec ${focusSel}`); el?.focus(); if (el?.select && el.id === 'nsEd') el.select(); }
 };
-function commit(t) {
-  const v = $('#nsIn')?.value ?? '';
-  const had = hasNs(t);
-  const changed = setNs(t, v);
-  editFor = null;
-  if (changed) touch(t);
-  refreshSec();
-  if (changed) toast(hasNs(t) ? (had ? '다음 스텝을 바꿨습니다' : '다음 스텝을 띄웠습니다') : '다음 스텝을 내렸습니다');
+const save = (t, focusSel) => { touch(t); refreshSec(focusSel); };
+function commitEdit(t) {
+  const s = stepById(t, editId), v = $('#nsEd')?.value;
+  editFor = editId = null;
+  if (s && v !== undefined && rename(t, s, v)) save(t);
+  else refreshSec();
 }
-function sendToday(t) {
-  const ns = nsOf(t);
-  if (!ns) return;
-  const dup = S.liveChecks(st.doc).some(c => !c.done_at && c.task_id === t.id && c.title === ns.text);
+function sendToday(t, s) {
+  const dup = S.liveChecks(st.doc).some(c => !c.done_at && c.task_id === t.id && c.title === s.text);
   if (dup) { toast('이미 오늘 할 일에 있습니다', { act: 'page-today', label: '오늘 할 일 보기' }); return; }
-  S.createCheck(st.doc, { title: ns.text, task_id: t.id });
+  S.createCheck(st.doc, { title: s.text, task_id: t.id });
   persist(); renderSide();
   toast('오늘 할 일에 추가했습니다', { act: 'page-today', label: '오늘 할 일 보기' });
+}
+function rowMenu(anchor, t, s) {
+  const p = isPin(t, s), first = openSteps(t)[0] === s;
+  openMenu(anchor, [
+    p ? { label: '지정 해제', icon: ic('x'), onPick: () => { unpin(t); save(t); toast('Next step 지정을 풀었습니다'); } }
+      : { label: 'Next step으로 지정', icon: ic('play'), onPick: () => { pin(t, s); save(t); toast('Next step으로 지정했습니다'); } },
+    { label: '오늘 할 일로', icon: ic('today'), onPick: () => sendToday(t, s) },
+    { label: '맨 위로', icon: ic('top'), disabled: first, onPick: () => { const ids = openSteps(t).map(x => x.id); ids.splice(ids.indexOf(s.id), 1); ids.unshift(s.id); reorder(t, ids); save(t); } },
+    { label: '삭제', icon: ic('trash'), onPick: () => { remove(t, s); save(t); } },
+  ]);
 }
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act^="ns-"]');
-  if (!el || el.disabled) return;
+  if (!el || el.disabled || !el.closest('#nsSec')) return;
   const t = selTask();
   if (!t) return;
+  const s = el.dataset.sid ? stepById(t, el.dataset.sid) : null;
   switch (el.dataset.act) {
-    case 'ns-edit': editFor = t.id; refreshSec('#nsIn'); break;
-    case 'ns-cancel': editFor = null; refreshSec(); break;
-    case 'ns-save': commit(t); break;
-    case 'ns-clear': if (setNs(t, '')) { touch(t); refreshSec(); toast('다음 스텝을 내렸습니다'); } break;
-    case 'ns-today': sendToday(t); break;
+    case 'ns-ed': if (s) { editFor = t.id; editId = s.id; refreshSec('#nsEd'); } break;
+    case 'ns-ck': if (s) { const p = isPin(t, s); check(t, s); save(t); toast(p ? '완료 · Next step 지정이 풀렸습니다' : '완료했습니다'); } break;
+    case 'ns-unck': if (s) { uncheck(t, s); save(t); } break;
+    case 'ns-del': if (s) { remove(t, s); save(t); } break;
+    case 'ns-menu': if (s) rowMenu(el, t, s); break;
+    case 'ns-fold': doneOpen = !doneOpen; refreshSec('[data-act="ns-fold"]'); break;
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.target.id !== 'nsIn' || e.isComposing) return;
+  const id = e.target.id;
+  if ((id === 'nsAdd' || id === 'nsEd') && !e.isComposing) {
+    const t = selTask();
+    if (!t) return;
+    if (id === 'nsAdd' && e.key === 'Enter') {
+      e.preventDefault();
+      if (addSteps(t, [e.target.value])) save(t, '#nsAdd');
+    } else if (id === 'nsEd' && e.key === 'Enter') { e.preventDefault(); commitEdit(t); }
+    else if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      if (id === 'nsEd') { editFor = editId = null; refreshSec(); } else e.target.value = '';
+    }
+    return;
+  }
+  // 목록 안에서 Alt+↑/↓ 로 순서 변경
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    const li = e.target.closest?.('#nsList .nsi');
+    const t = selTask();
+    if (!li || !t) return;
+    e.preventDefault();
+    const ids = openSteps(t).map(s => s.id);
+    const i = ids.indexOf(li.dataset.sid), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    reorder(t, ids); save(t, `#nsList .nsi[data-sid="${li.dataset.sid}"] .tdck`);
+  }
+});
+// 고치던 칸에서 벗어나면 저장
+document.addEventListener('focusout', e => {
+  if (e.target.id !== 'nsEd') return;
+  const t = selTask();
+  if (t && editFor === t.id) setTimeout(() => { if ($('#nsEd') && document.activeElement?.id !== 'nsEd') commitEdit(t); }, 0);
+});
+// 여러 줄을 붙여 넣으면 줄마다 하나씩
+document.addEventListener('paste', e => {
+  if (e.target.id !== 'nsAdd') return;
+  const text = e.clipboardData?.getData('text') || '';
+  if (!/[\r\n]/.test(text)) return;
+  e.preventDefault();
+  const t = selTask();
+  if (t && addSteps(t, text.split(/\r?\n/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ xX]?\])\s*/, '')))) save(t, '#nsAdd');
+});
+// 끌어서 순서 변경 (마우스·터치 공통, 손잡이로)
+document.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('#nsList [data-grip]');
+  if (!grip || e.button > 0) return;
   const t = selTask();
   if (!t) return;
-  if (e.key === 'Enter') { e.preventDefault(); commit(t); }
-  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editFor = null; refreshSec(); }
+  e.preventDefault();
+  const li = grip.closest('.nsi'), list = li.parentElement, scroller = li.closest('.pb') || document.scrollingElement;
+  dragging = true;
+  li.classList.add('drag');
+  let lastY = e.clientY, raf = 0;
+  const startIds = [...list.children].map(x => x.dataset.sid).join();
+  const place = y => {
+    for (const sib of list.children) {
+      if (sib === li) continue;
+      const r = sib.getBoundingClientRect(), mid = r.top + r.height / 2;
+      if (y < mid && sib.compareDocumentPosition(li) & Node.DOCUMENT_POSITION_FOLLOWING) { list.insertBefore(li, sib); return; }
+      if (y > mid && sib.compareDocumentPosition(li) & Node.DOCUMENT_POSITION_PRECEDING) list.insertBefore(li, sib.nextSibling);
+    }
+  };
+  const edge = () => {
+    const r = scroller.getBoundingClientRect();
+    const d = lastY < r.top + 48 ? -8 : lastY > r.bottom - 48 ? 8 : 0;
+    if (d) { scroller.scrollTop += d; place(lastY); }
+    raf = dragging ? requestAnimationFrame(edge) : 0;
+  };
+  raf = requestAnimationFrame(edge);
+  const pid = e.pointerId;
+  const move = ev => { if (ev.pointerId !== pid) return; ev.preventDefault(); lastY = ev.clientY; place(lastY); };
+  const up = ev => {
+    if (ev.pointerId !== pid) return;
+    document.removeEventListener('pointermove', move);
+    document.removeEventListener('pointerup', up);
+    document.removeEventListener('pointercancel', up);
+    cancelAnimationFrame(raf);
+    dragging = false;
+    li.classList.remove('drag');
+    const ids = [...list.children].map(x => x.dataset.sid);
+    if (ids.join() !== startIds) { reorder(t, ids); save(t); } else refreshSec();
+  };
+  document.addEventListener('pointermove', move, { passive: false });
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', up);
 });
 // 다른 Task를 열면 편집 상태는 버린다
-export const nsResetEdit = id => { if (editFor && editFor !== id) editFor = null; };
+export const nsResetEdit = id => { if (editFor && editFor !== id) editFor = editId = null; };
 
 // ---------- 작업 이력 입력 창 ----------
-// 연결된 Task가 하나이고 끝나지 않은 Task일 때만 보인다. 미리 지금 값을 채워 두고, 그대로 두면 유지·고치면 교체·비우거나 '내리기'면 내림
+// 연결된 Task가 하나이고 끝나지 않은 Task일 때만 보인다. 지정한 줄을 미리 채워 두고,
+// 그대로 두면 유지·고치면 그 줄 글을 고침·비우면 지정 해제·"완료"면 그 줄을 체크. 지정한 줄이 없을 때 적으면 새 줄로 추가하고 지정
 export function lgNsHtml() { return '<div class="fsec lgns" id="lgNsRow" hidden></div>'; }
-let lgFor = null;
+let lgFor = null, lgMsg = '';
 export function refreshLgNs(taskIds) {
   const row = $('#lgNsRow');
   if (!row) return;
@@ -111,20 +276,33 @@ export function refreshLgNs(taskIds) {
   if (lgFor === t.id && row.innerHTML) { row.hidden = false; return; }
   lgFor = t.id;
   const ns = nsOf(t);
-  row.innerHTML = `<label class="fl" for="lgNs">${ic('play')}다음 스텝 <small>(선택 · 다시 열면 바로 이어서 할 일)</small></label>
+  row.innerHTML = `<label class="fl" for="lgNs">${ic('play')}Next step <small>(선택 · 다시 열면 바로 이어서 할 일)</small></label>
     <div class="lgnsin"><input class="in xs" id="lgNs" maxlength="${NS_MAX}" value="${esc(ns ? ns.text : '')}" placeholder="예: 센서 파일 테스트" data-tid="${t.id}" enterkeyhint="done">
-    ${ns ? '<label class="nsoff"><input type="checkbox" id="lgNsOff">내리기</label>' : ''}</div>`;
+    ${ns ? '<label class="nsoff"><input type="checkbox" id="lgNsOff">완료</label>' : ''}</div>`;
   row.hidden = false;
 }
 export const resetLgNs = () => { lgFor = null; };
-// 이력 저장 때 호출. 바뀐 Task를 돌려준다(없으면 null)
+export const lgNsMsg = () => lgMsg;
+// 이력 저장 때 호출. 바뀐 Task를 돌려준다(없으면 null). 알림 문구는 lgNsMsg()
 export function applyLgNs() {
+  lgMsg = '';
   const inp = $('#lgNs'), row = $('#lgNsRow');
   if (!inp || !row || row.hidden) return null;
   const t = taskById(inp.dataset.tid);
   if (!t) return null;
-  const off = $('#lgNsOff')?.checked;
-  return setNs(t, off ? '' : inp.value) ? t : null;
+  const ns = nsOf(t), s = ns ? stepById(t, ns.id) : null, v = clean(inp.value);
+  if (s && $('#lgNsOff')?.checked) { check(t, s); lgMsg = 'Next step 완료'; return t; }
+  if (s) {
+    if (!v) { unpin(t); lgMsg = 'Next step 지정 해제'; return t; }
+    if (rename(t, s, v)) { lgMsg = 'Next step 고침'; return t; }
+    return null;
+  }
+  if (!v) return null;
+  addSteps(t, [v]);
+  const a = openSteps(t);
+  pin(t, a[a.length - 1]);
+  lgMsg = 'Next step 지정';
+  return t;
 }
 document.addEventListener('change', e => {
   if (e.target.id === 'lgNsOff') { const i = $('#lgNs'); if (i) i.disabled = e.target.checked; }

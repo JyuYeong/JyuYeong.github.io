@@ -6,7 +6,7 @@ import { timelineHtml } from './logs.js';
 import { plainMd } from './md.js';
 import { renderPage, labelHeadHtml } from './views.js';
 import { msCardHtml, msPanelHtml } from './ms.js';
-import { nsChipHtml, nsPanelHtml, nsOf, hasNs, nsResetEdit } from './ns.js';
+import { nsChipHtml, nsPanelHtml, openSteps, hasNs, nsResetEdit } from './ns.js';
 import { remainingCount } from './today.js';
 import { unfiledCount, slipsPanelHtml } from './slips.js';
 
@@ -44,7 +44,7 @@ function matches(t, now) {
     if (!q.topics.some(id => (id === 'none' ? !tps.length : tps.includes(id)))) return false;
   }
   if (q.text) {
-    const hay = [t.title, t.memo, t.id, ...S.taskTopics(doc(), t).map(g => g.name), ...S.taskLabels(doc(), t).map(l => l.name), ...S.logsOfTask(st.logs, t.id).map(l => plainMd(l.body)), ...(t.milestones || []).map(m => m.name), nsOf(t)?.text || ''].join(' ').toLowerCase();
+    const hay = [t.title, t.memo, t.id, ...S.taskTopics(doc(), t).map(g => g.name), ...S.taskLabels(doc(), t).map(l => l.name), ...S.logsOfTask(st.logs, t.id).map(l => plainMd(l.body)), ...(t.milestones || []).map(m => m.name), ...openSteps(t).map(x => x.text)].join(' ').toLowerCase();
     if (!hay.includes(q.text.toLowerCase())) return false;
   }
   if (q.nextStep && (!hasNs(t) || S.isFin(t))) return false;
@@ -364,6 +364,8 @@ export function tsFootHtml(t) {
     .filter(([, v]) => fmtTs(v)).map(([l, v]) => `<span>${l} ${fmtTs(v)}</span>`).join('');
 }
 // 마감 변경 이력 (V5.8, V7.5에서 하단 고정 줄 → 본문 맨 끝으로): 최근 것이 위. 날짜가 바뀐 경우 며칠 미뤘는지/당겼는지 함께
+// v2.8.13: 줄 끝에 변경 사유, 줄을 누르면 사유 입력 창
+export { dueTxt };
 function dueTxt(k) {
   if (!k) return '없음';
   const [d, tm] = k.split(' ');
@@ -376,7 +378,8 @@ export function dueHistHtml(t) {
     const fd = e.from && e.from.slice(0, 10), td = e.to && e.to.slice(0, 10);
     const n = fd && td ? S.dayDiff(fd, td) : 0;
     const delta = n ? `<span class="dd${n > 0 ? ' late' : ''}">${n > 0 ? '+' : '−'}${Math.abs(n)}일</span>` : '';
-    return `<li><span class="at">${fmtTs(e.at)}</span><span class="ch">${esc(dueTxt(e.from))} → ${esc(dueTxt(e.to))}</span>${delta}</li>`;
+    const why = e.why ? `<span class="why">${esc(e.why)}</span>` : '<span class="why none">+ 사유</span>';
+    return `<li><button type="button" data-act="due-why" data-at="${esc(e.at)}" title="변경 사유 ${e.why ? '고치기' : '적기'}"><span class="at">${fmtTs(e.at)}</span><span class="ch">${esc(dueTxt(e.from))} → ${esc(dueTxt(e.to))}</span>${delta}${why}</button></li>`;
   }).join('');
   return `<div class="duehist"><span class="hd">마감 변경 ${h.length}회</span><ul>${rows}</ul></div>`; // 상세 본문 맨 끝(스크롤 영역), 생성·수정 일시처럼 작게
 }
