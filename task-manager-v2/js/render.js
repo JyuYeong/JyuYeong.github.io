@@ -9,6 +9,7 @@ import { msCardHtml, msPanelHtml } from './ms.js';
 import { nsChipHtml, nsPanelHtml, openSteps, hasNs, nsResetEdit } from './ns.js';
 import { remainingCount } from './today.js';
 import { unfiledCount, slipsPanelHtml } from './slips.js';
+import { docSecHtml, docBadge, docSearchText, beforePanelRender, afterPanelRender } from './docs.js';
 
 const doc = () => st.doc;
 const labels = () => S.liveLabels(doc());
@@ -44,7 +45,7 @@ function matches(t, now) {
     if (!q.topics.some(id => (id === 'none' ? !tps.length : tps.includes(id)))) return false;
   }
   if (q.text) {
-    const hay = [t.title, t.memo, t.id, ...S.taskTopics(doc(), t).map(g => g.name), ...S.taskLabels(doc(), t).map(l => l.name), ...S.logsOfTask(st.logs, t.id).map(l => plainMd(l.body)), ...(t.milestones || []).map(m => m.name), ...openSteps(t).map(x => x.text)].join(' ').toLowerCase();
+    const hay = [t.title, t.memo, t.id, ...S.taskTopics(doc(), t).map(g => g.name), ...S.taskLabels(doc(), t).map(l => l.name), ...S.logsOfTask(st.logs, t.id).map(l => plainMd(l.body)), ...(t.milestones || []).map(m => m.name), ...openSteps(t).map(x => x.text), docSearchText(t)].join(' ').toLowerCase();
     if (!hay.includes(q.text.toLowerCase())) return false;
   }
   if (q.nextStep && (!hasNs(t) || S.isFin(t))) return false;
@@ -282,7 +283,7 @@ function cardHtml(t, now) {
     <button class="chk" data-act="menu-status" data-id="${t.id}" aria-label="상태: ${STATUS_LABEL[ds]}${S.isReview(t) && S.reviewKind(t) === 'paused' ? ' (일시 정지 중)' : ''}, 변경하려면 선택" aria-haspopup="menu">${stIcon(S.iconStatus(t, now))}</button>
     <div class="body">
       <div class="row1">${planBadge(t, now.date)}<div class="title">${esc(t.title)}</div><button class="idbtn" data-act="copy-id" data-id="${t.id}" aria-label="Task ID ${t.id} 복사">${t.id}</button></div>
-      <div class="meta">${labelTags(t)}${topicTags(t)}<span class="badge u-${t.urgency}">${URG_LABEL[t.urgency]}</span>${reviewBadge(t, now.date)}${depBadges(t)}</div>
+      <div class="meta">${labelTags(t)}${topicTags(t)}<span class="badge u-${t.urgency}">${URG_LABEL[t.urgency]}</span>${reviewBadge(t, now.date)}${depBadges(t)}${docBadge(t)}</div>
       ${msCardHtml(t, now, nsChipHtml(t))}
       ${datesHtml(t, now)}
       ${dayStripHtml(t, now)}
@@ -444,6 +445,7 @@ function panelHtml(t) {
 
     <section class="psec" id="msSec">${msPanelHtml(t)}</section>
     ${S.isFin(t) ? '' : `<section class="psec nssec" id="nsSec">${nsPanelHtml(t)}</section>`}
+    ${docSecHtml(t)}
 
     <section class="psec">
       <div class="shrow"><button type="button" class="sh" data-act="toggle-cal" aria-expanded="${st.ui.calOpen && !!t.day_check}"${t.day_check ? '' : ' disabled'}>${ic('chev')}날짜별 체크</button>
@@ -483,7 +485,9 @@ export function renderPanel(focusSel) {
   nsResetEdit(t?.id);
   const pb = $('#panel .pb');
   const scroll = pb && t && pb.dataset.id === t.id ? pb.scrollTop : 0;
+  const keepDoc = beforePanelRender(); // v2.8.17: 펼친 문서에서 쓰던 편집기는 떼어 두었다가 다시 끼운다
   $('#panel').innerHTML = panelHtml(t);
+  afterPanelRender(keepDoc);
   const nb = $('#panel .pb');
   if (nb && t) { nb.dataset.id = t.id; nb.scrollTop = scroll; }
   requestAnimationFrame(() => { growArea($('#f-memo')); growArea($('#f-title')); });

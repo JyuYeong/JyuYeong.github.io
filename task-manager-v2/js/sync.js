@@ -19,6 +19,9 @@ const LOG_RE = /^tm2-logs-(\d{4}-\d{2})\.json$/;
 const logName = month => `tm2-logs-${month}.json`;
 const SLIP_RE = /^tm2-slips-(\d{4}-\d{2})\.json$/;
 const slipName = month => `tm2-slips-${month}.json`;
+// v2.8.17 Task 문서: 문서마다 파일 하나 (바뀐 문서만 주고받는다)
+const DOC_RE = /^tm2-doc-(.+)\.json$/;
+const docName = id => `tm2-doc-${id}.json`;
 const VMETA = 'tm2-vault-meta.json';
 const VDATA = 'tm2-vault.json';
 const KEEP_BACKUPS = 14;
@@ -60,6 +63,13 @@ function hash(str) {
 function canonSlipMonth(month, slips) {
   return { schema: S.SLIP_SCHEMA, version: S.VERSION, month, slips: slips.filter(p => p.day.slice(0, 7) === month).map(p => (Blind.hasPending(p.body) || p.body.includes('||') ? { ...p, body: Blind.redact(p.body) } : p)).sort(byId) };
 }
+// 문서: 키 순서를 고정하고, 암호화 전 블라인드는 자리 표시로
+const redactIf = b => (String(b || '').includes('||') ? Blind.redact(String(b || '')) : String(b || ''));
+function canonDoc(d) {
+  if (!d || !d.id) return { schema: 'tm2-doc', version: S.VERSION, doc: null };
+  const c = d.conflict && typeof d.conflict.body === 'string' ? { body: redactIf(d.conflict.body), at: d.conflict.at || null } : null;
+  return { schema: 'tm2-doc', version: S.VERSION, doc: { id: d.id, kind: d.kind || 'task', ref: d.ref, body: redactIf(d.body), conflict: c, created_at: d.created_at || null, updated_at: d.updated_at || null, deleted_at: d.deleted_at || null } };
+}
 const hashOf = canon => hash(JSON.stringify(canon));
 const textOf = canon => JSON.stringify({ ...canon, updated_at: new Date().toISOString() }, null, 1);
 
@@ -94,10 +104,24 @@ export function mergeSlips(local, remoteArrays) {
   for (const arr of remoteArrays) slips = mergeEntities(slips, arr);
   return S.normalizeSlips({ ...local, slips });
 }
+// 문서 병합: 한쪽만 바뀌었으면 그쪽. 둘 다 바뀌었으면(마지막 동기화 뒤 이 기기에서도 고침) 이 기기 내용을 남기고
+// 다른 기기 내용은 conflict로 보관해 사용자가 고르게 한다 (덮어써서 잃지 않도록)
+export function mergeDoc(L, R, seenHash) {
+  if (!R) return L;
+  if (!L) return R;
+  const lc = canonDoc(L).doc, rc = canonDoc(R).doc;
+  const lh = hashOf(canonDoc(L));
+  if (lh === hashOf(canonDoc(R))) return L;
+  const dirty = seenHash ? lh !== seenHash : true;
+  if (!dirty || (!lc.body.trim() && !L.conflict)) return R;
+  if (lc.body === rc.body) return (R.updated_at || '') > (L.updated_at || '') ? { ...L, conflict: R.conflict } : L;
+  if (!rc.body.trim() || L.conflict?.body === R.body) return L;
+  return { ...L, conflict: { body: R.body, at: R.updated_at || null }, updated_at: new Date().toISOString() };
+}
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------- 상태 ----------
-let hooks = { getCore: () => null, getLogs: () => null, getSlips: () => S.emptySlips(), apply: async () => {}, onStatus: () => {} };
+let hooks = { getCore: () => null, getLogs: () => null, getSlips: () => S.emptySlips(), getDocs: () => S.emptyDocs(), apply: async () => {}, onStatus: () => {} };
 let token = null, tokenExp = 0, client = null, gisPromise = null, curReq = null;
 let status = 'off', detail = '', lastSync = ls('last');
 let syncing = false, pending = false, timer;
@@ -189,12 +213,12 @@ function create(name, text, parent = FOLDER_ID) {
 }
 
 // 하루 한 번(기기별), 전체 사본을 backup 폴더에 남기고 최근 14개만 유지
-async function dailyBackup(core, logs, vault, slips) {
+async function dailyBackup(core, logs, vault, slips, docs) {
   const today = S.todayKST();
   if (ls('backup') === today) return;
   const name = `tm2-backup-${today.replaceAll('-', '')}.json`;
   const ex = await api(`${API}/files?q=${qs(`'${BACKUP_FOLDER_ID}' in parents and name='${name}' and trashed=false`)}&fields=files(id)`);
-  if (!ex.files?.length) await create(name, JSON.stringify({ core, logs, vault, slips: slips ? { ...slips, slips: slips.slips.map(p => ({ ...p, body: Blind.redact(p.body) })) } : null }), BACKUP_FOLDER_ID);
+  if (!ex.files?.length) await create(name, JSON.stringify({ core, logs, vault, slips: slips ? { ...slips, slips: slips.slips.map(p => ({ ...p, body: Blind.redact(p.body) })) } : null, docs: docs ? { ...docs, docs: docs.docs.map(d => canonDoc(d).doc) } : null }), BACKUP_FOLDER_ID);
   ls('backup', today);
   const all = await api(`${API}/files?q=${qs(`'${BACKUP_FOLDER_ID}' in parents and name contains 'tm2-backup-' and trashed=false`)}&orderBy=name desc&pageSize=100&fields=files(id,name)`);
   for (const f of (all.files || []).slice(KEEP_BACKUPS)) {
@@ -206,19 +230,20 @@ async function dailyBackup(core, logs, vault, slips) {
 // 이 기기 저장소가 비었는데(데이터 삭제·브라우저 정리) 동기화 기록만 남아 있으면, 빈 상태를 올려 Drive를 덮지 않도록 기록을 버리고 전부 다시 받는다
 export function resetSeen() { seen = {}; ls('seen', null); }
 async function syncOnce() {
-  const c0 = hooks.getCore(), l0 = hooks.getLogs(), s0 = hooks.getSlips();
-  if (Object.keys(seen).length && !c0.tasks.length && !c0.labels.length && !l0.logs.length && !s0.slips.length && !V.meta) resetSeen();
+  const c0 = hooks.getCore(), l0 = hooks.getLogs(), s0 = hooks.getSlips(), d0 = hooks.getDocs();
+  if (Object.keys(seen).length && !c0.tasks.length && !c0.labels.length && !l0.logs.length && !s0.slips.length && !d0.docs.length && !V.meta) resetSeen();
   const list = await listFiles();
   // 1. 원격에서 바뀐 파일 내려받기
   const remote = {};
   for (const [name, f] of Object.entries(list)) {
-    if (name !== CORE && !LOG_RE.test(name) && !SLIP_RE.test(name)) continue;
+    if (name !== CORE && !LOG_RE.test(name) && !SLIP_RE.test(name) && !DOC_RE.test(name)) continue;
     if (seen[name]?.rev !== f.rev || seen[name]?.id !== f.id) remote[name] = await readJson(f.id);
   }
   // 2. 병합 (내려받는 동안 사용자가 고친 내용도 잃지 않도록, 반영 직전에 현재 로컬과 한 번 더 병합)
   const logArrays = Object.entries(remote).filter(([n, d]) => LOG_RE.test(n) && d && Array.isArray(d.logs)).map(([, d]) => d.logs);
   const slipArrays = Object.entries(remote).filter(([n, d]) => SLIP_RE.test(n) && d && Array.isArray(d.slips)).map(([, d]) => d.slips);
-  if (remote[CORE] || logArrays.length || slipArrays.length) {
+  const docFiles = Object.entries(remote).filter(([n, d]) => DOC_RE.test(n) && d && d.doc && d.doc.id);
+  if (remote[CORE] || logArrays.length || slipArrays.length || docFiles.length) {
     const core = remote[CORE] ? mergeCore(hooks.getCore(), remote[CORE]) : null;
     const logs = logArrays.length ? mergeLogs(hooks.getLogs(), logArrays) : null;
     const slips = slipArrays.length ? mergeSlips(hooks.getSlips(), slipArrays) : null;
@@ -229,16 +254,30 @@ async function syncOnce() {
     const coreChanged = nc && !sameJson(canonCore(nc), canonCore(curCore));
     const logsChanged = nl && !sameJson(nl.logs.slice().sort(byId), curLogs.logs.slice().sort(byId));
     const slipsChanged = ns && !sameJson(ns.slips.slice().sort(byId), curSlips.slips.slice().sort(byId));
-    if (coreChanged || logsChanged || slipsChanged) await hooks.apply({ core: coreChanged ? nc : null, logs: logsChanged ? nl : null, slips: slipsChanged ? ns : null });
+    // 문서: 반영 직전의 로컬(편집 중인 내용 포함)과 문서마다 병합
+    let nd = null;
+    if (docFiles.length) {
+      const curDocs = hooks.getDocs();
+      const map = new Map(curDocs.docs.map(d => [d.id, d]));
+      let changed = false;
+      for (const [name, rd] of docFiles) {
+        const L = map.get(rd.doc.id) || null;
+        const m = mergeDoc(L, rd.doc, seen[name]?.hash);
+        if (m !== L && !sameJson(canonDoc(m), canonDoc(L))) { map.set(m.id, m); changed = true; }
+      }
+      if (changed) nd = S.normalizeDocs({ ...curDocs, docs: [...map.values()] });
+    }
+    if (coreChanged || logsChanged || slipsChanged || nd) await hooks.apply({ core: coreChanged ? nc : null, logs: logsChanged ? nl : null, slips: slipsChanged ? ns : null, docs: nd });
   }
   // 3. 올릴 파일 정하기: 원격과 다르거나 마지막 동기화 이후 로컬이 바뀐 파일
-  const core = hooks.getCore(), logs = hooks.getLogs(), slips = hooks.getSlips();
+  const core = hooks.getCore(), logs = hooks.getLogs(), slips = hooks.getSlips(), docs = hooks.getDocs();
   const months = new Set(logs.logs.map(l => l.work_date.slice(0, 7)));
   for (const n of Object.keys(list)) { const m = n.match(LOG_RE); if (m) months.add(m[1]); }
   const smonths = new Set(slips.slips.map(p => p.day.slice(0, 7)));
   for (const n of Object.keys(list)) { const m = n.match(SLIP_RE); if (m) smonths.add(m[1]); }
-  const targets = [[CORE, canonCore(core)], ...[...months].sort().map(m => [logName(m), canonMonth(m, logs.logs)]), ...[...smonths].sort().map(m => [slipName(m), canonSlipMonth(m, slips.slips)])];
-  const canonOf = (name, d) => { let m; if (name === CORE) return canonCore(d || {}); if ((m = name.match(LOG_RE))) return canonMonth(m[1], d?.logs || []); return canonSlipMonth(name.match(SLIP_RE)[1], d?.slips || []); };
+  const targets = [[CORE, canonCore(core)], ...[...months].sort().map(m => [logName(m), canonMonth(m, logs.logs)]), ...[...smonths].sort().map(m => [slipName(m), canonSlipMonth(m, slips.slips)]),
+    ...docs.docs.map(d => [docName(d.id), canonDoc(d)])];
+  const canonOf = (name, d) => { let m; if (name === CORE) return canonCore(d || {}); if ((m = name.match(LOG_RE))) return canonMonth(m[1], d?.logs || []); if (DOC_RE.test(name)) return canonDoc(d?.doc); return canonSlipMonth(name.match(SLIP_RE)[1], d?.slips || []); };
   const updates = {};
   for (const [name, canon] of targets) {
     const h = hashOf(canon);
@@ -247,7 +286,8 @@ async function syncOnce() {
       const rc = canonOf(name, remote[name]);
       if (hashOf(rc) === h) { updates[name] = { id: f.id, rev: f.rev, hash: h }; continue; }
     } else if (f && seen[name]?.hash === h) continue;
-    if (!f && name !== CORE && !(canon.logs || canon.slips).length) continue; // 빈 달은 새로 만들지 않는다
+    if (!f && canon.doc !== undefined) { if (!canon.doc || (!canon.doc.body.trim() && !canon.doc.conflict)) continue; } // 빈 문서는 파일을 만들지 않는다
+    else if (!f && name !== CORE && !(canon.logs || canon.slips).length) continue; // 빈 달은 새로 만들지 않는다
     // 올리기 직전 revision 확인: 그 사이 다른 기기가 저장했으면 처음부터 다시
     if (f && (await getRev(f.id)) !== f.rev) return false;
     const res = f ? await update(f.id, textOf(canon)) : await create(name, textOf(canon));
@@ -346,7 +386,7 @@ export async function syncNow() {
     let ok = false;
     for (let i = 0; i < 3 && !ok; i++) ok = await syncOnce();
     if (!ok) throw new Error('다른 기기와 저장이 겹쳐 중단했습니다 (잠시 후 다시 시도)');
-    await dailyBackup(hooks.getCore(), hooks.getLogs(), V.meta ? { meta: V.meta, blob: V.blob } : null, hooks.getSlips()).catch(() => {});
+    await dailyBackup(hooks.getCore(), hooks.getLogs(), V.meta ? { meta: V.meta, blob: V.blob } : null, hooks.getSlips(), hooks.getDocs()).catch(() => {});
     const n = S.nowKST();
     lastSync = `${n.date} ${n.time}`;
     ls('last', lastSync);

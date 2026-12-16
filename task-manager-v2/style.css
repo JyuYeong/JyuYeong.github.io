@@ -1393,3 +1393,82 @@ button.vml:hover{border-color:var(--accent-ink)}
 .sln.k-fence.fold.fc{border-radius:0 0 6px 6px}
 .sln.k-fence.fold.fo:has(.slt:empty){padding-top:0}
 .sln.editing.k-code,.sln.editing.k-fence,.sln.editing.k-q{margin-left:0}
+
+/* ---------- v2.8.17 표 (쪽지·보안메모·Task 문서 편집기 공통) ---------- */
+.sltb{max-width:100%;overflow-x:auto;margin:4px 0 6px;-webkit-overflow-scrolling:touch}
+.sltbi{display:table;border-collapse:collapse;margin:0 8px}
+.sltb:not(.raw) .sln.k-tr{display:table-row;padding:0;border-radius:0;min-height:0}
+.sltb:not(.raw) .sln.k-tr>.slt{display:contents}
+.sltb:not(.raw) .sln.k-tr.tdl{display:none}
+.sltb .tc{display:table-cell;min-width:3.5em;max-width:28em;padding:4px 10px;border:1px solid var(--line2);vertical-align:top;font-size:.92em;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word}
+.sltb .k-tr.th .tc{background:var(--sl-h);font-weight:700}
+.sltb:not(.raw) .sln.k-tr:hover .tc{background:var(--hover)}
+.sltb:not(.raw) .sln.k-tr.th:hover .tc{background:var(--sl-h)}
+.sltb.raw .sltbi{display:block;margin:0}
+.sln.k-traw,.sln.editing.k-tr{font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--sl-code);border-radius:0}
+.sln.k-traw{color:var(--ink2)}
+.tcb{display:inline-block;width:14px;height:14px;border:1.5px solid var(--muted);border-radius:3px;vertical-align:-2px;cursor:pointer}
+.tcb.on{background:var(--ok);border-color:var(--ok);box-shadow:inset 0 0 0 2px var(--surface)}
+.sled:not(.static) .slbox{cursor:pointer}
+.sled.static .tcb{cursor:default}
+
+/* ---------- v2.8.17 Task 문서 ---------- */
+.docsec .shrow{min-width:0}
+.docsec .doutl{flex:1;min-width:0;display:flex;gap:4px;overflow:hidden}
+.doc-h{flex:none;max-width:11em;height:24px;padding:0 8px;border:1px solid var(--line2);border-radius:12px;background:var(--surface);font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-h:hover{background:var(--hover)}
+.doc-h.sub{color:var(--muted);border-style:dashed}
+.doc-more{flex:none;align-self:center;font-size:11.5px;color:var(--muted)}
+.dsum1{flex:1;min-width:0;font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsum1.none{color:var(--muted)}
+.docsec .dmeta,.dph2 .dmeta{flex:none;font-size:11.5px;color:var(--muted)}
+.docsec .shrow .dmeta{margin-left:auto}
+.docsec .shrow .dexp{flex:none;margin-left:auto}
+.docsec .shrow .dmeta + .dexp{margin-left:0}
+.dcfb{flex:none;padding:1px 7px;border-radius:9px;background:var(--u-high-bg);color:var(--u-high);font-size:11px;font-weight:700}
+.docsec .dinp{margin:0}
+.docwrap{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sled.dochost{min-height:0;padding:6px 2px 12px;font-size:14.5px}
+.docwrap[data-where="inline"] .sled.dochost{max-height:none}
+.dochost .dph{padding:4px 10px;color:var(--muted);font-size:13px;line-height:1.55}
+.dochost .dph p{margin:0 0 4px}
+.dochost .dph .ic{width:14px;height:14px;vertical-align:-2px}
+.dochost .dph code{font-size:.9em;background:var(--soft);border-radius:4px;padding:0 4px}
+.docbar{display:none}
+.docbar.on{display:flex}
+.doccf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 10px;border:1px solid var(--u-high-bg);border-radius:10px;background:var(--u-high-bg);color:var(--u-high);font-size:12.5px;line-height:1.45}
+.doccf .ic{width:15px;height:15px;flex:none}
+.doccf span{flex:1;min-width:12em}
+.doccfv{max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 4px;margin:8px 0}
+.docb{display:inline-flex;align-items:center;justify-content:center;width:22px;height:20px;margin-left:2px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted)}
+.docb:hover{background:var(--hover);color:var(--ink)}
+.docb .ic{width:15px;height:15px}
+.sln.flash{animation:docflash 1.2s ease}
+@keyframes docflash{0%,40%{background:var(--sl-mark)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.sln.flash{animation:none}}
+
+/* 옆 창 / 전체 화면 */
+.docpane{display:none}
+body.doc-pane .docpane:not([hidden]){display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--surface)}
+.dph2{flex:none;display:flex;align-items:center;gap:8px;min-height:52px;padding:6px 8px 6px 10px;border-bottom:1px solid var(--line)}
+.dpt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.dpt .k{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--muted)}
+.dpt .k .ic{width:13px;height:13px}
+.dpt .tt{font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doutl.pane{flex:none;display:flex;gap:4px;padding:6px 12px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+.doutl.pane::-webkit-scrollbar{display:none}
+.dpb{flex:1;min-height:0;overflow-y:auto;padding:10px 12px 16px;overscroll-behavior:contain}
+.docpane .sled.dochost{min-height:calc(100% - 4px);border:0;padding:4px 0 30vh;font-size:15px}
+.docpane .docbar{flex:none;position:static;margin:0;border-radius:0;border-width:1px 0 0;box-shadow:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+/* 넓은 화면: 오른쪽 상세 패널 옆 */
+body.dp-side .docpane:not([hidden]){position:fixed;top:0;bottom:0;right:var(--pw,440px);width:var(--dw,480px);z-index:19;border-left:1px solid var(--line);border-right:1px solid var(--line);box-shadow:-10px 0 28px var(--shadow)}
+body.dp-side .pgrip{display:none!important}
+/* 가운데 창: 상세와 문서를 반씩 나란히 */
+body.dm-center.dp-pair .panel,body.dm-center.dp-pair.no-sel .panel{left:var(--dpl);width:var(--dpw);transform:translate(0,-48%)}
+body.dm-center.dp-pair.sheet-open .panel{transform:translate(0,-50%)}
+body.dp-pair .docpane:not([hidden]){position:fixed;top:50%;left:calc(var(--dpl) + var(--dpw) + 12px);width:var(--dpd);height:min(92dvh,980px);transform:translateY(-50%);border-radius:16px;box-shadow:0 12px 40px var(--shadow2);z-index:20;overflow:hidden}
+/* 좁은 화면: 전체 화면 */
+body.dp-full .docpane:not([hidden]){position:fixed;inset:0;z-index:24;padding-top:env(safe-area-inset-top)}
+body.dp-full .dph2{min-height:56px}
+#panel .pb:has(.docwrap.ed){scroll-padding-bottom:64px}
+.docwrap[data-where="inline"]:not(:focus-within) .docbar{display:none}

@@ -11,6 +11,7 @@ import { applyLgNs, lgNsMsg } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import './today.js';
 import { markFiled, initSlips } from './slips.js';
+import { pullEditor as pullDocEditor, onDocsMerged } from './docs.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, holidaysHtml, TK_STATE } from './dialogs.js';
 
 const doc = () => st.doc;
@@ -34,10 +35,11 @@ function renderSyncLabel() {
 onSaved(() => { renderSyncLabel(); Sync.schedule(); });
 
 // 다른 기기의 변경이 병합되어 들어왔을 때: 저장하고 다시 그린다 (입력 중인 칸은 건드리지 않음)
-async function applyMerged({ core, logs, slips }) {
+async function applyMerged({ core, logs, slips, docs }) {
   if (core) { st.doc = core; await S.save(st.doc); }
   if (logs) { st.logs = logs; const purged = S.purgeDonePlans(st.logs); S.indexLogs(st.logs); await S.saveLogs(st.logs); if (purged) persistLogs(); }
   if (slips) { st.slips = slips; await S.saveSlips(st.slips); }
+  if (docs) { st.docs = docs; await S.saveDocs(st.docs); onDocsMerged(); }
   if (!['all', 'none'].includes(st.ui.filter) && !S.labelById(st.doc, st.ui.filter)) st.ui.filter = 'all';
   renderSide(); renderList(); renderTicker();
   const typing = document.activeElement && $('#panel').contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
@@ -401,7 +403,7 @@ document.addEventListener('click', async e => {
     case 'hol-del': S.removeHoliday(doc(), id); persist(); renderList(); renderPanel(); refreshHolDlg('#holForm input[name="date"]'); break;
     case 'set-dmode': st.ui.detailMode = el.dataset.v; savePrefs(); renderPanel(); setDlgBody(settingsHtml(), `[data-act="set-dmode"][data-v="${el.dataset.v}"]`); break;
     case 'toggle-showactive': st.ui.showActive = !st.ui.showActive; savePrefs(); renderList(); setDlgBody(settingsHtml(), '[data-act="toggle-showactive"]'); break;
-    case 'export-json': download(`tm2-backup-${S.todayKST().replaceAll('-', '')}.json`, JSON.stringify({ core: doc(), logs: st.logs, slips: st.slips }, null, 2)); break;
+    case 'export-json': download(`tm2-backup-${S.todayKST().replaceAll('-', '')}.json`, JSON.stringify({ core: doc(), logs: st.logs, slips: st.slips, docs: st.docs }, null, 2)); break;
     case 'wipe': if (armed(el, '정말 삭제합니다 — 한 번 더 누르세요')) { Sync.resetSeen(); await S.clearAll(); location.reload(); } break;
     case 'close-dlg': dlg.close(); break;
 
@@ -798,6 +800,7 @@ new ResizeObserver(es => {
   st.logs = await S.loadLogs();
   const purgedPlans = S.purgeDonePlans(st.logs); // v2.8.11: 예전에 "계획 ✓"로 남긴 계획 정리 (삭제 표시라 동기화로 다른 기기에도)
   st.slips = await S.loadSlips();
+  st.docs = await S.loadDocs();
   await Vault.loadVault();
   initVaultUi({ render: () => { renderList(); renderSide(); }, syncInfo: () => ({ ...Sync.getState(), resolveConflict: Sync.resolveVaultConflict }) });
   Vault.onVaultChange(what => {
@@ -807,7 +810,7 @@ new ResizeObserver(es => {
   });
   loadPrefs();
   renderAll();
-  Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, apply: applyMerged, onStatus: renderSyncLabel });
+  Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, getDocs: () => { pullDocEditor(); return st.docs; }, apply: applyMerged, onStatus: renderSyncLabel });
   if (purgedPlans) persistLogs();
   initSlips();
   renderSyncLabel();

@@ -7,6 +7,7 @@ const STORE = 'kv';
 const KEY = 'core';
 const LKEY = 'logs';
 const SKEY = 'slips'; // V8 쪽지
+const DKEY = 'docs'; // v2.8.17 Task 문서
 const ID_CHARS = '23456789abcdefghjkmnpqrstuvwxyz';
 export const PALETTE = ['#4F7CAC', '#B5651D', '#5E8C61', '#8A5FB0', '#C2547A', '#3E8E8E', '#A38B2D', '#7A7F8C', '#D0743C', '#2F6FD6'];
 const URGENCY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -610,6 +611,51 @@ export function normalizeSlips(sd) {
   return d;
 }
 
+// ---------- Task 문서 (v2.8.17) ----------
+// 별도 문서 { schema: 'tm2-docs', docs: [] } (Drive에는 문서마다 파일 하나: tm2-doc-<id>.json)
+// 문서: { id: 'task.T-…', kind: 'task'(나중에 'topic'), ref: Task ID, body(마크다운),
+//        conflict: { body, at } | null (다른 기기에서 고친 내용과 겹쳤을 때 보관한 그쪽 내용), created_at, updated_at, deleted_at }
+// Task당 하나. id가 kind·ref로 정해져 있어 두 기기에서 따로 만들어도 하나로 합쳐진다
+export const DOC_SCHEMA = 'tm2-docs';
+export const DOC_MAX = 100000;
+export const emptyDocs = () => ({ schema: DOC_SCHEMA, version: VERSION, updated_at: nowIso(), docs: [] });
+export const docId = (kind, ref) => `${kind}.${ref}`;
+export const docOf = (dd, kind, ref) => (dd ? dd.docs.find(d => d.id === docId(kind, ref) && !d.deleted_at) || null : null);
+export const hasDocBody = d => !!(d && String(d.body || '').trim());
+export function ensureDoc(dd, kind, ref) {
+  const id = docId(kind, ref);
+  let d = dd.docs.find(x => x.id === id);
+  if (!d) {
+    const ts = nowIso();
+    d = { id, kind, ref, body: '', conflict: null, created_at: ts, updated_at: ts, deleted_at: null };
+    dd.docs.push(d);
+  } else if (d.deleted_at) { d.deleted_at = null; d.updated_at = nowIso(); }
+  return d;
+}
+// 문서 머리(#~####) 목록: 접힌 상태에서 목차로 보여 준다 (코드 블록 안은 제외)
+export function docOutline(body) {
+  const out = [];
+  let code = false;
+  String(body || '').split('\n').forEach((raw, i) => {
+    if (/^\s*```/.test(raw)) { code = !code; return; }
+    const m = !code && raw.match(/^(#{1,4})\s+(.*\S)/);
+    if (m) out.push({ line: i, level: m[1].length, text: m[2].replace(/[*_=~`]/g, '').replace(/\|\|[^|]*\|\|/g, '…') });
+  });
+  return out;
+}
+export function normalizeDocs(dd) {
+  const d = { ...emptyDocs(), ...dd };
+  if (!Array.isArray(d.docs)) d.docs = [];
+  d.docs = d.docs.filter(x => x && typeof x.id === 'string' && x.ref).map(x => { // 키 순서를 바꾸지 않는다 (동기화 해시)
+    const q = { ...x };
+    if (typeof q.body !== 'string') q.body = String(q.body ?? '');
+    if (!('conflict' in q)) q.conflict = null;
+    if (!('deleted_at' in q)) q.deleted_at = null;
+    return q;
+  });
+  return d;
+}
+
 // ---------- 문서 정리 ----------
 const CORE_LISTS = ['labels', 'topics', 'tasks', 'views', 'ticker', 'settings', 'checks'];
 // 빠진 필드를 채우고, 30일 지난 삭제 항목을 실제로 지운다
@@ -687,12 +733,26 @@ export async function saveSlips(sd) {
   catch { storageOk = false; }
   return storageOk;
 }
+let memDocs = null;
+export async function loadDocs() {
+  let dd = null;
+  try { const d = await tx('readonly', s => s.get(DKEY)); if (d && d.schema === DOC_SCHEMA) dd = normalizeDocs(d); }
+  catch { storageOk = false; }
+  return dd || memDocs || emptyDocs();
+}
+export async function saveDocs(dd) {
+  dd.updated_at = nowIso();
+  memDocs = dd;
+  try { await tx('readwrite', s => s.put(JSON.parse(JSON.stringify(dd)), DKEY)); storageOk = true; }
+  catch { storageOk = false; }
+  return storageOk;
+}
 // 보안 영역용 일반 저장 (키: vault-meta, vault, vault-device)
 export async function kvGet(key) { try { return (await tx('readonly', s => s.get(key))) ?? null; } catch { storageOk = false; return null; } }
 export async function kvPut(key, value) { try { await tx('readwrite', s => s.put(JSON.parse(JSON.stringify(value)), key)); return true; } catch { storageOk = false; return false; } }
 export async function kvDel(key) { try { await tx('readwrite', s => s.delete(key)); } catch { /* 무시 */ } }
 export async function clearAll() {
-  mem = null; memLogs = null; memSlips = null;
-  try { await tx('readwrite', s => { for (const k of [LKEY, SKEY, 'vault-meta', 'vault', 'vault-device']) s.delete(k); return s.delete(KEY); }); } catch { /* 무시 */ }
+  mem = null; memLogs = null; memSlips = null; memDocs = null;
+  try { await tx('readwrite', s => { for (const k of [LKEY, SKEY, DKEY, 'vault-meta', 'vault', 'vault-device']) s.delete(k); return s.delete(KEY); }); } catch { /* 무시 */ }
 }
 export { stamp, live };

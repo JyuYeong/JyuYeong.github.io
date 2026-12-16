@@ -6,7 +6,11 @@ import { esc } from './util.js';
 import * as Blind from './blind.js';
 
 // owner: 'slip'(쪽지) | 'memo'(보안메모, V8.5). blind: 블라인드(||…||) 사용 여부 — 보안메모는 이미 암호화되므로 끈다
-export const ed = { host: null, slipId: null, owner: 'slip', blind: true, lines: [''], active: -1, ta: null, tokens: [], revealed: new Set(), last: null, onChange: null, onLeaveLine: null };
+// v2.8.17: owner 'doc'(Task 문서)도. onRelease: 다른 곳이 편집기를 가져갈 때 그 주인이 저장하고 내려놓는 함수
+export const ed = { host: null, slipId: null, owner: 'slip', blind: true, lines: [''], active: -1, ta: null, tokens: [], revealed: new Set(), last: null, onChange: null, onLeaveLine: null, onRelease: null };
+// 다시 그릴 때 알림 (편집기가 붙지 않은 읽기 전용 문서도 가린 내용 보이기·숨기기를 따라가도록)
+const paintListeners = new Set();
+export const onRepaint = fn => paintListeners.add(fn);
 let infos = [];
 let locking = false;
 
@@ -22,7 +26,58 @@ const PFX_RE = /^(\s*)(?:([-*+])\s(?:\[[ xX]\]\s)?|(\d+)([.)])\s|>\s?|#{1,4}\s+)
 // V8.9: 코드 블록은 여는 ``` 줄의 들여쓰기를 블록 전체에 적용하고(줄마다 그만큼 걷어 내 그린다), blk 번호로 묶는다
 //       (커서가 그 블록 안에 있을 때만 ``` 줄이 글자로 보이고, 밖이면 코드 상자의 위·아래 테두리로만 보인다)
 const leadOf = raw => raw.match(/^\s*/)[0].replace(/\t/g, '  ').length;
+// v2.8.17 표: `|`로 시작하는 줄이 두 줄 이상 이어지고 둘째 줄이 구분 줄(| --- | :-: |)이면 표 블록(tb 번호로 묶음)
+//   커서가 그 표 안에 있으면 블록 전체를 원문으로, 밖이면 칸을 맞춘 표로 그린다 (코드 블록의 ``` 줄과 같은 방식)
+const ROW_RE = /^\s*\|.*\|/;
+const DEL_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const isRowLine = raw => ROW_RE.test(raw) || /^\s*\|\s*\S/.test(raw);
+// 칸 나누기: 원문 위치 [{ s, e }] (앞뒤 공백 제외). \| 와 블라인드 ||…||, 인라인 코드 안의 |는 칸 구분이 아니다
+export function cellsOf(raw, blind = ed.blind) {
+  const skip = [];
+  if (blind) for (const p of Blind.scan(raw)) if (p.type !== 'text') skip.push([p.start, p.end]);
+  raw.replace(/`[^`\n]+`/g, (m, off) => { skip.push([off, off + m.length]); return m; });
+  const inSkip = k => skip.find(([a, b]) => k >= a && k < b);
+  const pipes = [];
+  for (let k = 0; k < raw.length; k++) {
+    const sk = inSkip(k);
+    if (sk) { k = sk[1] - 1; continue; }
+    if (raw[k] === '\\') { k++; continue; }
+    if (raw[k] === '|') pipes.push(k);
+  }
+  if (!pipes.length) return [];
+  const bounds = [];
+  const first = raw.slice(0, pipes[0]).trim() ? -1 : pipes[0];
+  const cuts = first === -1 ? [-1, ...pipes] : pipes;
+  for (let n = 0; n < cuts.length; n++) {
+    const a = cuts[n] + 1, b = n + 1 < cuts.length ? cuts[n + 1] : raw.length;
+    if (n + 1 === cuts.length && !raw.slice(a).trim()) break; // 끝 | 뒤 빈칸
+    let s = a, e = b;
+    while (s < e && /\s/.test(raw[s])) s++;
+    while (e > s && /\s/.test(raw[e - 1])) e--;
+    bounds.push({ s, e, a, b });
+  }
+  return bounds;
+}
+const alignOf = c => { const l = c.startsWith(':'), r = c.endsWith(':'); return l && r ? 'center' : r ? 'right' : ''; };
+function tablePass(lines, out) {
+  let tb = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const ok = k => k < lines.length && out[k].kind !== 'code' && out[k].kind !== 'fence' && isRowLine(lines[k]);
+    if (!ok(i) || !ok(i + 1) || !DEL_RE.test(lines[i + 1])) continue;
+    let e = i + 1;
+    while (ok(e + 1)) e++;
+    tb++;
+    const cols = cellsOf(lines[i]).length;
+    const al = cellsOf(lines[i + 1]).map(c => alignOf(lines[i + 1].slice(c.s, c.e)));
+    for (let k = i; k <= e; k++) out[k] = { kind: 'tr', pl: 0, tb, row: k - i, head: k === i, del: k === i + 1, cols, al };
+    i = e;
+  }
+  return out;
+}
 function analyze(lines) {
+  return tablePass(lines, analyzeBase(lines));
+}
+function analyzeBase(lines) {
   let code = null, blk = 0;
   return lines.map(raw => {
     if (FENCE_RE.test(raw)) {
@@ -43,6 +98,8 @@ function analyze(lines) {
 }
 // 편집 중인 줄이 들어 있는 코드 블록 번호 (없으면 0)
 const activeBlk = () => (ed.active >= 0 ? infos[ed.active]?.blk || 0 : 0);
+// 편집 중인 줄이 들어 있는 표 번호 (없으면 0)
+const activeTb = () => (ed.active >= 0 ? infos[ed.active]?.tb || 0 : 0);
 
 // ---------- 그리기 ----------
 // 인라인 서식: 코드 → 링크 → 굵게 → 하이라이트 → 취소선 → 기울임 (원문 HTML은 모두 이스케이프)
@@ -87,6 +144,19 @@ function lineHtml(i, lines = ed.lines, inf = infos, blind = ed.blind) {
       if (!show) return `<div class="sln k-fence fold ${f.open ? 'fo' : 'fc'}" data-i="${i}"${f.ind ? ` style="--ind:${f.ind}"` : ''}><span class="slt">${f.lang ? esc(f.lang) : ''}</span></div>`;
       inner = `<span class="slt">${esc(raw.slice(Math.min(leadOf(raw), (f.ind || 0) * 2)))}</span>`; break;
     }
+    case 'tr': {
+      if (lines === ed.lines && f.tb === activeTb()) return `<div class="sln k-traw" data-i="${i}"><span class="slt">${esc(raw) || '​'}</span></div>`;
+      if (f.del) return `<div class="sln k-tr tdl" data-i="${i}"><span class="slt"></span></div>`;
+      const cells = cellsOf(raw, blind);
+      const tds = [];
+      for (let n = 0; n < Math.max(cells.length, f.cols); n++) {
+        const cl = cells[n], txt = cl ? raw.slice(cl.s, cl.e).replace(/\\\|/g, '|') : '';
+        const al = f.al[n] ? ` style="text-align:${f.al[n]}"` : '';
+        const body = /^\[[ xX]\]$/.test(txt) ? `<span class="tcb${/[xX]/.test(txt) ? ' on' : ''}" data-ci="${n}" role="checkbox" aria-checked="${/[xX]/.test(txt)}" aria-label="체크"></span>` : inlineHtml(txt);
+        tds.push(`<span class="tc"${al}>${body}</span>`);
+      }
+      return `<div class="sln k-tr${f.head ? ' th' : ''}" data-i="${i}"><span class="slt">${tds.join('')}</span></div>`;
+    }
     case 'code': inner = `<span class="slt">${inlineHtml(c, { code: true }) || '​'}</span>`; break;
     case 'hr': case 'empty': inner = '<span class="slt"></span>'; break;
     case 'ol': inner = `<span class="slb">${esc(f.num)}</span><span class="slt">${inlineHtml(c)}</span>`; break;
@@ -97,17 +167,51 @@ function lineHtml(i, lines = ed.lines, inf = infos, blind = ed.blind) {
   return `<div class="sln k-${f.kind}${f.cb ? ' cb' : ''}" data-i="${i}"${ind}>${inner}</div>`;
 }
 const inlineHtmlOf = (t, o) => inlineHtml(t, o);
+// 줄들을 그린다. 표 블록은 가로 스크롤 상자(.sltb)로 감싼다 (편집 중인 표는 .raw — 원문 줄)
+function linesHtml(lines, inf, blind) {
+  const live = lines === ed.lines, at = live ? activeTb() : 0;
+  let html = '';
+  for (let i = 0; i < lines.length; i++) {
+    const f = inf[i];
+    if (f.tb && inf[i - 1]?.tb !== f.tb) html += `<div class="sltb${f.tb === at ? ' raw' : ''}" data-tb="${f.tb}"><div class="sltbi">`;
+    html += lineHtml(i, lines, inf, blind);
+    if (f.tb && inf[i + 1]?.tb !== f.tb) html += '</div></div>';
+  }
+  return html;
+}
 // 읽기 전용으로 그리기 (보안메모 내용 보기 등). 편집기와 같은 모양
 export function renderHtml(text, { blind = false } = {}) {
   const lines = String(text || '').split('\n');
-  const inf = analyze(lines);
-  return lines.map((_, i) => lineHtml(i, lines, inf, blind)).join('');
+  return linesHtml(lines, analyze(lines), blind);
 }
 function paint() {
   if (!ed.host) return;
   infos = analyze(ed.lines);
-  ed.host.innerHTML = ed.lines.map((_, i) => lineHtml(i)).join('');
+  ed.host.innerHTML = linesHtml(ed.lines, infos, ed.blind);
   shownBlk = activeBlk();
+  shownTb = activeTb();
+}
+// 커서가 다른 표로 들어가거나 나오면 그 표의 줄만 다시 그린다 (원문 ↔ 표)
+let shownTb = 0;
+function refreshTables() {
+  if (!ed.host) return;
+  const b = activeTb();
+  if (b === shownTb) return false;
+  const prev = shownTb;
+  shownTb = b;
+  for (const tb of [prev, b]) {
+    if (!tb) continue;
+    const box = ed.host.querySelector(`.sltb[data-tb="${tb}"]`);
+    if (!box) { rerender(); return true; }
+    box.classList.toggle('raw', tb === b);
+    box.querySelectorAll('.sln[data-i]').forEach(el => {
+      const i = +el.dataset.i;
+      if (i === ed.active || !infos[i]) return;
+      const t = document.createElement('div'); t.innerHTML = lineHtml(i);
+      el.replaceWith(t.firstElementChild);
+    });
+  }
+  return true;
 }
 // 커서가 다른 코드 블록으로 들어가거나 나오면 ``` 줄만 다시 그린다
 let shownBlk = 0;
@@ -124,6 +228,7 @@ function refreshFences() {
   });
 }
 export function rerender() {
+  paintListeners.forEach(f => f());
   if (!ed.host) return;
   if (ed.ta) { const pos = caret(); const i = ed.active; paintKeep(); activate(i, { disp: pos }); return; }
   paint();
@@ -208,6 +313,7 @@ export function activate(i, at = 'end') {
   setCaret(at);
   ta.scrollIntoView({ block: 'nearest' });
   refreshFences();
+  if (refreshTables()) grow(ta);
 }
 function setCaret(at) {
   const ta = ed.ta;
@@ -225,6 +331,8 @@ export function commit(repaint = true) {
   const i = ed.active;
   const raw = restore(ta.value);
   const changed = raw !== ed.lines[i];
+  // 표 줄을 고쳤거나 표가 생기고 없어질 수 있는 줄이면 전체를 다시 그린다 (칸 맞춤·묶음이 바뀌므로)
+  if (!repaint && (infos[i]?.tb || (changed && (isRowLine(raw) || isRowLine(ed.lines[i]))))) repaint = true;
   ed.lines[i] = raw;
   ed.last = { line: i, disp: ta.selectionStart };
   ed.ta = null; ed.active = -1; ed.tokens = [];
@@ -273,6 +381,18 @@ function split(value, pos) {
   const i = ed.active;
   const before = value.slice(0, pos), after = value.slice(pos);
   const f = infos[i] || { kind: 'p' };
+  if (f.kind === 'tr') { tableEnter(i, f, value); return; }
+  // 표 머리 줄(| a | b |)을 쓰고 줄 끝에서 Enter → 구분 줄과 빈 줄을 붙여 표로 만든다
+  if (f.kind === 'p' && pos === value.length && ROW_RE.test(value) && !DEL_RE.test(ed.lines[i + 1] || '')) {
+    const n = cellsOf(value).length;
+    if (n) {
+      const lines = [...ed.lines];
+      lines[i] = restore(value);
+      lines.splice(i + 1, 0, '| ' + new Array(n).fill('---').join(' | ') + ' |', blankRow(n));
+      replaceLines(lines, i + 2, { disp: 2 });
+      return;
+    }
+  }
   let cont = '';
   if (f.kind !== 'code' && f.kind !== 'fence') {
     const m = value.match(PFX_RE);
@@ -296,6 +416,83 @@ function split(value, pos) {
   lines.splice(i + 1, 0, restore(cont + after));
   replaceLines(lines, i + 1, { disp: cont.length });
 }
+// ---------- 표 편집 (v2.8.17) ----------
+const blankRow = n => '| ' + new Array(Math.max(1, n)).fill('').join(' | ') + ' |';
+// 표 줄에서 Enter: 아래에 빈 줄 추가(머리 줄이면 구분 줄 다음). 마지막 줄이 비어 있으면 그 줄을 지우고 표 밖으로
+function tableEnter(i, f, value) {
+  const lines = [...ed.lines];
+  lines[i] = restore(value);
+  const cells = cellsOf(value);
+  const empty = !f.head && !f.del && cells.every(c => !value.slice(c.s, c.e).trim());
+  const last = infos[i + 1]?.tb !== f.tb;
+  if (empty && last) { lines[i] = ''; replaceLines(lines, i, 'start'); return; }
+  const at = f.head ? i + 2 : i + 1;
+  lines.splice(at, 0, blankRow(f.cols || cells.length));
+  replaceLines(lines, at, { disp: 2 });
+}
+function selectCell(c) {
+  const ta = ed.ta;
+  if (!ta || !c) return;
+  if (c.s === c.e) { const p = Math.min(c.a + 1, c.b); ta.setSelectionRange(p, p); }
+  else ta.setSelectionRange(c.s, c.e);
+}
+// Tab / Shift+Tab: 다음·이전 칸으로 (줄 끝이면 다음 줄 첫 칸, 마지막 줄이면 새 줄)
+function tabCell(dir) {
+  const ta = ed.ta;
+  if (!ta) return;
+  const i = ed.active, f = infos[i];
+  const v = ta.value, c = ta.selectionStart;
+  const cells = cellsOf(v);
+  let k = cells.findIndex(x => c >= x.a && c <= x.b);
+  if (k < 0) k = dir > 0 ? -1 : cells.length;
+  const nk = k + dir;
+  if (nk >= 0 && nk < cells.length) { selectCell(cells[nk]); return; }
+  let j = i + dir;
+  if (infos[j]?.del && infos[j].tb === f.tb) j += dir;
+  if (infos[j]?.tb === f.tb && infos[j].kind === 'tr') {
+    activate(j, 'start');
+    const cs = cellsOf(ed.ta.value);
+    selectCell(dir > 0 ? cs[0] : cs[cs.length - 1]);
+    return;
+  }
+  if (dir > 0) {
+    const lines = [...ed.lines];
+    lines[i] = restore(v);
+    const at = f.head ? i + 2 : i + 1;
+    lines.splice(at, 0, blankRow(f.cols || cells.length));
+    replaceLines(lines, at, { disp: 2 });
+  }
+}
+// 체크 칸 누르기: 글머리 체크(- [ ])와 표 칸의 [ ] / [x]를 편집 줄로 바꾸지 않고 바로 켜고 끈다
+function toggleCheck(i, ci) {
+  if (i === ed.active) return;
+  const raw = ed.lines[i];
+  let nr = raw;
+  if (ci === undefined) {
+    const m = raw.match(UL_RE);
+    if (!m || !m[3]) return;
+    const k = m[1].length + m[2].length + 1;
+    nr = raw.slice(0, k) + (/[xX]/.test(m[3]) ? '[ ] ' : '[x] ') + raw.slice(k + m[3].length);
+  } else {
+    const c = cellsOf(raw)[+ci];
+    if (!c) return;
+    const t = raw.slice(c.s, c.e);
+    nr = raw.slice(0, c.s) + (/[xX]/.test(t) ? '[ ]' : '[x]') + raw.slice(c.e);
+  }
+  ed.lines[i] = nr;
+  repaintLine(i);
+  emit();
+}
+// 표 붙여 넣기: 탭으로 나뉜 여러 줄(엑셀·위키 표 복사)이면 마크다운 표로 바꾼다. 첫 줄이 머리
+export function tsvToMd(text) {
+  const rows = text.replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim());
+  if (rows.length < 2 || !rows.every(l => l.includes('\t'))) return null;
+  const cells = rows.map(l => l.split('\t').map(c => c.trim().replace(/\|/g, '\\|')));
+  const n = Math.max(...cells.map(r => r.length));
+  const row = cs => '| ' + Array.from({ length: n }, (_, k) => cs[k] || '').join(' | ') + ' |';
+  return [row(cells[0]), row(new Array(n).fill('---')), ...cells.slice(1).map(row)].join('\n');
+}
+
 function mergeUp() {
   const i = ed.active;
   if (i <= 0) return;
@@ -387,6 +584,13 @@ function bindTa(ta) {
     }
   });
   ta.addEventListener('keydown', e => {
+    // 표 줄의 Tab은 칸 이동
+    if ((e.key === 'Tab' || e.code === 'Tab') && !e.altKey && !e.ctrlKey && !e.metaKey && infos[ed.active]?.kind === 'tr') {
+      e.preventDefault();
+      const dir = e.shiftKey ? -1 : 1;
+      if (e.isComposing || e.keyCode === 229) setTimeout(() => tabCell(dir), 0); else tabCell(dir);
+      return;
+    }
     // Tab은 한글 조합 중에도 처리한다 (조합 중이면 key가 'Process'일 수 있어 code로 본다)
     if ((e.key === 'Tab' || e.code === 'Tab') && !e.altKey && !e.ctrlKey && !e.metaKey && canIndent(ta.value)) {
       e.preventDefault();
@@ -408,7 +612,10 @@ function bindTa(ta) {
     const text = e.clipboardData?.getData('text') || '';
     if (!/[\r\n]/.test(text)) return;
     e.preventDefault();
-    insertText(text);
+    const tbl = tsvToMd(text);
+    if (!tbl) { insertText(text); return; }
+    const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    insertText((v.slice(0, a).trim() ? '\n' : '') + tbl + (v.slice(b).trim() ? '\n' : ''));
   });
   ta.addEventListener('blur', () => {
     setTimeout(() => {
@@ -489,6 +696,26 @@ export function format(kind) {
     const d = nv.length - v.length;
     ta.value = nv;
     ta.setSelectionRange(Math.max(0, a + d), Math.max(0, b + d));
+  } else if (kind === 'table') { // 표 넣기. 표 안에서는 열 추가
+    const i = ed.active, f = infos[i];
+    const lines = [...ed.lines];
+    lines[i] = restore(v);
+    if (f?.kind === 'tr') {
+      for (let k = 0; k < lines.length; k++) {
+        if (infos[k]?.tb !== f.tb) continue;
+        const add = infos[k].del ? ' --- |' : infos[k].head ? ' 새 열 |' : '  |';
+        lines[k] = /\|\s*$/.test(lines[k]) ? lines[k].replace(/\s*$/, '') + add : lines[k] + ' |' + add;
+      }
+      replaceLines(lines, i, 'end');
+      return;
+    }
+    const tpl = ['| 항목 | 내용 | 비고 |', '| --- | --- | --- |', blankRow(3)];
+    const has = !!lines[i].trim();
+    const at = has ? i + 1 : i;
+    lines.splice(at, has ? 0 : 1, ...tpl);
+    replaceLines(lines, at, 'start');
+    ed.ta?.setSelectionRange(2, 4);
+    return;
   } else if (kind === 'codeblock') {
     const i = ed.active;
     const lines = [...ed.lines];
@@ -527,6 +754,11 @@ function offsetAt(lineEl, x, y) {
   return { raw: f.pl + greedy(raw.slice(f.pl), pre.toString()) };
 }
 function onHostClick(e) {
+  const cb = e.target.closest('.slbox, .tcb');
+  if (cb && ed.host.contains(cb)) {
+    const ln = cb.closest('.sln[data-i]');
+    if (ln && !ln.classList.contains('editing')) { toggleCheck(+ln.dataset.i, cb.dataset.ci); return; }
+  }
   if (e.target.closest('[data-act], a, textarea, .sln.editing')) return;
   const sel = getSelection();
   if (sel && !sel.isCollapsed && ed.host.contains(sel.anchorNode)) return; // 글자를 드래그해 고르는 중이면 편집으로 바꾸지 않는다 (복사용)
@@ -538,8 +770,8 @@ function onHostClick(e) {
   else activate(last, 'end');
 }
 
-export function mount(host, slip, { onChange, onLeaveLine, owner = 'slip', blind = true } = {}) {
-  ed.owner = owner; ed.blind = blind;
+export function mount(host, slip, { onChange, onLeaveLine, onRelease = null, owner = 'slip', blind = true } = {}) {
+  ed.owner = owner; ed.blind = blind; ed.onRelease = onRelease;
   if (ed.host && ed.host !== host) ed.host.removeEventListener('click', onHostClick);
   if (ed.host !== host) host.addEventListener('click', onHostClick);
   ed.host = host;
@@ -559,8 +791,20 @@ export function flush() {
 export function unmount() {
   const b = flush();
   if (ed.host) ed.host.removeEventListener('click', onHostClick);
-  ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null; ed.owner = 'slip'; ed.blind = true;
+  ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null; ed.owner = 'slip'; ed.blind = true; ed.onRelease = null;
   return b;
+}
+// 편집기를 다른 곳이 가져갈 때: 지금 주인에게 저장하고 내려놓게 한다 (주인이 onRelease를 주지 않았으면 그냥 내려놓기)
+export function release(opts) {
+  if (!ed.host) return;
+  if (ed.onRelease) ed.onRelease(opts); else unmount();
+}
+// 화면의 (x, y)를 누른 것처럼: 막 붙인 편집기에서 그 줄·위치로 커서를 놓거나 체크 칸을 켜고 끈다
+export function clickAt(x, y) {
+  if (!ed.host) return;
+  const target = document.elementFromPoint(x, y);
+  if (target && ed.host.contains(target)) onHostClick({ target, clientX: x, clientY: y });
+  else activate(ed.lines.length - 1, 'end');
 }
 // 다른 기기에서 바뀐 본문 반영 (편집 중이 아닐 때만)
 export function setBody(text) {

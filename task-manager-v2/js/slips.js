@@ -183,10 +183,10 @@ function linksHtml(p) {
   return `${chips}<button type="button" class="btn xs sladd" data-act="sl-link">${ic('link')}${chips ? '연결 추가' : '연결'}</button>
     ${p.filed_at ? `<span class="slfiled">${ic('check')}이력으로 정리됨 ${md(S.kstDateOf(p.filed_at) || p.day)}<button type="button" class="lnk" data-act="sl-unfile">되돌리기</button></span>` : ''}`;
 }
-const BAR = [['b', '<b>B</b>', '굵게'], ['hl', '<span class="hlx">형</span>', '하이라이트'], ['s', '<s>S</s>', '취소선'], ['li', '•', '글머리'], ['ol', '1.', '번호'], ['out', '⇤', '내어쓰기 (Shift+Tab)'], ['in', '⇥', '들여쓰기 (Tab)'], ['q', '❝', '인용'], ['h', '<b>T</b>', '소주제 (줄 배경)'], ['code', '&lt;/&gt;', '인라인 코드'], ['codeblock', '{ }', '코드 블록'], ['blind', ic('lock'), '블라인드 (가려서 암호화)']];
+const BAR = [['b', '<b>B</b>', '굵게'], ['hl', '<span class="hlx">형</span>', '하이라이트'], ['s', '<s>S</s>', '취소선'], ['li', '•', '글머리'], ['ol', '1.', '번호'], ['out', '⇤', '내어쓰기 (Shift+Tab)'], ['in', '⇥', '들여쓰기 (Tab)'], ['q', '❝', '인용'], ['h', '<b>T</b>', '소주제 (줄 배경)'], ['code', '&lt;/&gt;', '인라인 코드'], ['codeblock', '{ }', '코드 블록'], ['table', ic('table'), '표 (표 안에서는 열 추가 · Tab 칸 이동)'], ['blind', ic('lock'), '블라인드 (가려서 암호화)']];
 // 보안메모용(블라인드 없음, V8.5)
 export const BAR_MEMO = BAR.filter(([k]) => k !== 'blind').map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
-const barHtml = () => BAR.map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
+export const barHtml = () => BAR.map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
 
 // views.js의 renderPage에서 부른다
 export function renderSlips(el) {
@@ -224,7 +224,7 @@ function paintMain() {
   const wrap = $('#slWrap');
   if (!wrap) return;
   let p = slip(ui.openId);
-  if (ui.openId && !p) { ui.openId = null; Ed.unmount(); }
+  if (ui.openId && !p) { ui.openId = null; if (Ed.ed.owner === 'slip') Ed.unmount(); }
   wrap.dataset.pane = p && ui.pane === 'edit' ? 'edit' : 'list';
   wrap.classList.toggle('has-open', !!p);
   $('#slEmpty').hidden = !!p;
@@ -234,6 +234,9 @@ function paintMain() {
   $('#slLinks').innerHTML = linksHtml(p);
   const host = $('#slEd');
   if (Ed.ed.owner === 'memo' && Ed.ed.host?.isConnected) return; // 보안메모 편집 창이 편집기를 쓰는 중
+  // v2.8.17: Task 문서가 편집기를 쓰는 중이면 쪽지는 읽기 전용으로 그려 두고, 누르면 편집기를 가져온다
+  if (Ed.ed.owner === 'doc' && Ed.ed.host?.isConnected) { if (host.dataset.ro !== p.id + ':' + p.updated_at) { host.innerHTML = Ed.renderHtml(p.body, { blind: true }); host.dataset.ro = p.id + ':' + p.updated_at; } return; }
+  delete host.dataset.ro;
   if (Ed.ed.host !== host || Ed.ed.slipId !== p.id) Ed.mount(host, p, { onChange: b => saveBody(p.id, b), onLeaveLine: onLeaveLine });
   else if (!Ed.isEditing() && Ed.body() !== p.body) Ed.setBody(p.body); // 다른 기기에서 바뀐 본문
 }
@@ -288,6 +291,7 @@ function openSlip(id, { focus = true } = {}) {
   if (st.ui.page.kind !== 'slips') { st.ui.page = { kind: 'slips', id: null }; refresh(); }
   else { paintSide(); paintMain(); renderSide(); }
   if (focus) {
+    takeEditor();
     const c = ui.cursors.get(id);
     Ed.activate(c ? c.line : Ed.lineCount() - 1, c ? { disp: c.disp } : 'end');
   }
@@ -296,7 +300,7 @@ export function newSlip() {
   const today = S.todayKST();
   leaveSlipKeepOpen(); // 편집 중인 내용을 먼저 반영해야 "빈 쪽지"를 바르게 판단한다
   const cur = slip(ui.openId);
-  if (cur && isBlank(cur) && cur.day === today && !S.slipLinkCount(cur) && st.ui.page.kind === 'slips') { ui.pane = 'edit'; paintMain(); Ed.activate(0, 'end'); return; } // 빈 쪽지가 열려 있으면 그것을 쓴다
+  if (cur && isBlank(cur) && cur.day === today && !S.slipLinkCount(cur) && st.ui.page.kind === 'slips') { ui.pane = 'edit'; takeEditor(); paintMain(); Ed.activate(0, 'end'); return; } // 빈 쪽지가 열려 있으면 그것을 쓴다
   ui.q = ''; ui.target = null; ui.selecting = false; ui.sel.clear();
   const inp = $('#slQ'); if (inp) inp.value = '';
   const p = S.createSlip(sd(), { day: today });
@@ -304,13 +308,21 @@ export function newSlip() {
   ui.day = today;
   openSlip(p.id);
 }
-// 편집기를 다른 곳(보안메모)에 빌려줄 때: 쪽지 편집 내용을 저장하고 내려놓는다 (V8.5)
+// 편집기를 다른 곳(보안메모·Task 문서)에 빌려줄 때: 쪽지 편집 내용을 저장하고 내려놓는다 (V8.5)
+// v2.8.17: Task 문서가 쓰고 있었으면 문서도 저장하고 내려놓는다
 export function releaseEditor() {
   if (Ed.ed.host && Ed.ed.owner === 'slip') { leaveSlip(); Ed.unmount(); }
+  else if (Ed.ed.host && Ed.ed.owner === 'doc') Ed.release({ quiet: true });
+}
+// 쪽지 화면에서 편집하려는데 Task 문서가 편집기를 쓰고 있으면 가져온다
+function takeEditor() {
+  if (Ed.ed.owner !== 'doc' || !Ed.ed.host) return;
+  Ed.release({ quiet: true });
+  if (st.ui.page.kind === 'slips') paintMain();
 }
 // 다른 화면으로 갈 때 (views.js에서 부른다)
 export function leaveSlipsPage() {
-  if (Ed.ed.owner === 'memo') return; // 보안메모 편집 중이면 건드리지 않는다
+  if (Ed.ed.owner === 'memo' || Ed.ed.owner === 'doc') return; // 보안메모·Task 문서 편집 중이면 건드리지 않는다
   const bar = document.body.querySelector(':scope > #slBar');
   if (bar) { bar.remove(); document.body.classList.remove('sl-kb'); }
   if (Ed.ed.host) { leaveSlip(); Ed.unmount(); }
@@ -449,7 +461,7 @@ function setFiled(ids, on) {
 function deleteSlips(ids) {
   const ts = now();
   const list = ids.map(slip).filter(Boolean);
-  if (list.some(p => p.id === ui.openId)) { Ed.unmount(); ui.openId = null; ui.pane = 'list'; }
+  if (list.some(p => p.id === ui.openId)) { if (Ed.ed.owner === 'slip') Ed.unmount(); ui.openId = null; ui.pane = 'list'; }
   for (const p of list) Object.assign(p, { deleted_at: ts, updated_at: ts });
   if (ui.prevId && ids.includes(ui.prevId)) ui.prevId = null;
   ui.sel.clear();
@@ -533,7 +545,7 @@ document.addEventListener('click', async e => {
     case 'sl-card': {
       const id = el.dataset.sid;
       if (ui.selecting) { ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); paintSide(); break; }
-      if (id === ui.openId) { ui.pane = 'edit'; paintMain(); const c = ui.cursors.get(id) || Ed.ed.last; Ed.activate(c ? c.line : Ed.lineCount() - 1, c ? { disp: c.disp } : 'end'); break; }
+      if (id === ui.openId) { ui.pane = 'edit'; takeEditor(); paintMain(); const c = ui.cursors.get(id) || Ed.ed.last; Ed.activate(c ? c.line : Ed.lineCount() - 1, c ? { disp: c.disp } : 'end'); break; }
       openSlip(id);
       break;
     }
@@ -582,7 +594,7 @@ document.addEventListener('click', async e => {
       toast(`Task “${t.title}”를 만들어 연결했습니다`, { act: 'open', id: t.id, label: '열기' });
       break;
     }
-    case 'sl-fmt': Ed.format(el.dataset.v); break;
+    case 'sl-fmt': if (el.closest('#slBar')) takeEditor(); Ed.format(el.dataset.v); break;
     case 'sl-task': leaveSlipKeepOpen(); taskDialog(); break;
     case 'sl-task-pick': if (dlg.open) dlg.close(); openTaskBeside(el.dataset.id); break;
     case 'sl-blind': e.preventDefault(); e.stopPropagation(); toggleBlind(el.dataset.tok); break;
@@ -612,9 +624,18 @@ document.addEventListener('click', async e => {
     }
   }
 });
+// v2.8.17: 읽기 전용으로 그려 둔 쪽지(Task 문서가 편집기를 쓰는 중)를 누르면 편집기를 가져와 그 자리에서 이어 쓴다
+document.addEventListener('click', e => {
+  const host = e.target.closest?.('#slEd');
+  if (!host || Ed.ed.owner !== 'doc' || !Ed.ed.host || Ed.ed.host === host) return;
+  if (e.target.closest('a, [data-act]')) return;
+  e.stopPropagation();
+  takeEditor();
+  Ed.clickAt(e.clientX, e.clientY);
+}, true);
 document.addEventListener('click', e => { if (e.target.id === 'slDayIn') { try { e.target.showPicker(); } catch { /* 지원 안 함 */ } } });
 // 서식 버튼을 눌러도 입력칸 포커스를 잃지 않게
-document.addEventListener('mousedown', e => { if (e.target.closest('#slBar button, #vmBar button')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('#slBar button, #vmBar button, #docBar button')) e.preventDefault(); });
 document.addEventListener('input', e => {
   if (e.target.id === 'slQ') { ui.q = e.target.value; paintSide(); }
   if (e.target.id === 'slDayIn' && e.target.value) { ui.day = e.target.value > S.todayKST() ? S.todayKST() : e.target.value; ui.target = null; paintSide(); }
@@ -669,7 +690,7 @@ function placeBar() {
   if (!bar) { document.body.classList.remove('sl-kb'); return; }
   if (st.ui.page.kind !== 'slips' && bar.parentElement === document.body) { bar.remove(); document.body.classList.remove('sl-kb'); return; }
   const cover = vv ? Math.round(innerHeight - vv.height - vv.offsetTop) : 0; // 키보드가 가린 높이
-  const on = st.ui.page.kind === 'slips' && Ed.isEditing() && cover > 80 && !bar.hidden;
+  const on = st.ui.page.kind === 'slips' && Ed.ed.owner === 'slip' && Ed.isEditing() && cover > 80 && !bar.hidden;
   // 쪽지 영역(.slwrap)은 컨테이너 쿼리 때문에 fixed의 기준이 되므로, 띄울 때는 body로 옮겼다가 되돌린다
   const home = $('#slMain');
   if (on && bar.parentElement !== document.body) document.body.append(bar);
