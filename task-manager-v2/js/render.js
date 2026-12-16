@@ -344,8 +344,12 @@ export function renderSide() {
   const onList = st.ui.page.kind === 'list';
   $('#chips').innerHTML = items.map(it => `<button class="chip" data-act="filter" data-v="${it.v}" aria-pressed="${onList && st.ui.filter === it.v}">${it.icon ? '' : lead(it)}${esc(it.name)} <span class="n">${count(it.v)}</span></button>`).join('');
   const views = st.doc.views.filter(v => !v.deleted_at);
+  // v2.8.14: 오늘 남은 할 일이 있으면 아이콘에 빨간 점 (사이드바·접힌 레일·좁은 화면 상단 아이콘 모두)
+  const left = remainingCount();
+  const topBtn = document.querySelector('.top [data-act="page-today"]');
+  if (topBtn) { topBtn.classList.toggle('rd', left > 0); topBtn.setAttribute('aria-label', left ? `오늘 할 일 (남은 ${left}개)` : '오늘 할 일'); }
   $('#side').innerHTML = `<button class="nav rail-toggle" data-act="rail-toggle" aria-expanded="${st.ui.railOpen}" title="메뉴 펼치기/접기">${ic(st.ui.railOpen ? 'chevL' : 'chevR')}<span class="lbl">접기</span></button>`
-    + `<button class="nav" data-act="page-today" aria-pressed="${st.ui.page.kind === 'today'}" title="오늘 할 일">${ic('today')}<span class="lbl">오늘 할 일</span>${remainingCount() ? `<span class="n">${remainingCount()}</span>` : ''}</button>`
+    + `<button class="nav" data-act="page-today" aria-pressed="${st.ui.page.kind === 'today'}" title="오늘 할 일${left ? ` · 남은 ${left}개` : ''}"><span class="icw${left ? ' rd' : ''}">${ic('today')}</span><span class="lbl">오늘 할 일</span>${left ? `<span class="n">${left}</span>` : ''}</button>`
     + `<button class="nav" data-act="page-slips" aria-pressed="${st.ui.page.kind === 'slips'}" title="쪽지">${ic('slip')}<span class="lbl">쪽지</span>${unfiledCount() ? `<span class="n" title="정리 안 된 쪽지">${unfiledCount()}</span>` : ''}</button>`
     + `<button class="nav" data-act="page-dash" aria-pressed="${st.ui.page.kind === 'dash'}" title="대시보드">${ic('dash')}<span class="lbl">대시보드</span></button><h3>라벨</h3>`
     + items.map(it => `<button class="nav" data-act="filter" data-v="${it.v}" aria-pressed="${onList && st.ui.filter === it.v}" title="${esc(it.name)}">${lead(it)}<span class="lbl">${esc(it.name)}</span><span class="n">${count(it.v)}</span></button>`).join('')

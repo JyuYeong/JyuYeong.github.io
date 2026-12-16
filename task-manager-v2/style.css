@@ -1097,6 +1097,25 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .lgnsin .in:disabled{text-decoration:line-through;opacity:.6}
 .nsoff{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:12.5px;color:var(--ink2);cursor:pointer}
 
+/* ---------- v2.8.14 오늘 할 일 날짜 정하기 · 빨간 점 ---------- */
+.nsd{flex:none;padding:1px 7px;border-radius:999px;background:var(--tk-caution-bg);color:var(--tk-caution);font-size:11.5px;font-weight:700;white-space:nowrap}
+.nsd.now{background:var(--accent-weak);color:var(--accent-ink)}
+.nsdqs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.nsdq{display:flex;flex-direction:column;align-items:center;gap:2px;height:auto;padding:10px 4px}
+.nsdq b{font-size:15px}
+.nsdq small{font-size:12px;color:var(--muted);font-weight:500}
+.nsdq.cur{border-color:var(--accent);background:var(--accent-weak);color:var(--accent-ink)}
+.nsdin{display:flex;gap:8px;align-items:center}
+.nsdin .in{flex:1;min-width:0}
+.nsdrm{width:100%;margin-top:12px;color:var(--danger);border-color:var(--danger-line)}
+.icw{position:relative;display:inline-flex;flex:none}
+.icw.rd::after,.top .icbtn.rd::after{content:"";position:absolute;width:8px;height:8px;border-radius:50%;background:var(--st-late);box-shadow:0 0 0 2px var(--surface);pointer-events:none}
+.icw.rd::after{top:-3px;right:-4px}
+.top .icbtn.rd{position:relative}
+.top .icbtn.rd::after{top:10px;right:9px}
+.side .nav[aria-pressed="true"] .icw.rd::after{box-shadow:0 0 0 2px var(--accent-weak)}
+.side .nav:hover .icw.rd::after{box-shadow:0 0 0 2px var(--hover)}
+
 /* ---------- V8 쪽지 ---------- */
 :root{--sl-h:#EDF2FA;--sl-h-edge:#C9D6EE;--sl-mark:#FFF0A8;--sl-code:#F3F4F7}
 @media (prefers-color-scheme:dark){:root{--sl-h:#1C2433;--sl-h-edge:#33415C;--sl-mark:#5A4A12;--sl-code:#1C2028}}

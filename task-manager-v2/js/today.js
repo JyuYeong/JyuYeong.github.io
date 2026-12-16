@@ -5,6 +5,7 @@ import { st, taskById, persist } from './state.js';
 import { $, esc, ic, stIcon, toast, openDlg, dlg, openMenu } from './util.js';
 import { findTasks, dayLabel } from './logs.js';
 import { renderList, renderSide, renderPanel, touch } from './render.js';
+import { syncStepFromCheck, relDay } from './ns.js';
 
 const doc = () => st.doc;
 const now = () => new Date().toISOString();
@@ -13,7 +14,13 @@ const md = d => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}`; };
 const ui = { doneOpen: true, keepOpen: true, histOpen: false, sug: [], sugIdx: 0, taskId: null };
 let dragging = false;
 
-export const remainingCount = () => (st.doc ? S.activeChecks(st.doc).length : 0);
+// 사이드바·상단 아이콘의 남은 개수·빨간 점에 쓴다. v2.8.14: 첫 화면이 쪽지라 오늘 할 일 화면을 열지 않아도
+// 날짜가 된 항목(미리 정한 할 일·Keep)이 오늘로 올라와야 하므로 여기서 먼저 올린다 (앱 시작·동기화 후·1분마다·앱 복귀 때 불림)
+export function remainingCount() {
+  if (!st.doc) return 0;
+  if (!dragging && S.rollChecks(st.doc)) persist();
+  return S.activeChecks(st.doc).length;
+}
 
 // ---------- 그리기 ----------
 function taskChip(c) {
@@ -41,7 +48,7 @@ function doneRow(c, past = false) {
 }
 function keepRow(c) {
   return `<li class="td kept" data-cid="${c.id}">
-    <span class="tdkd">${c.day ? `${md(c.day)}에 다시` : '날짜 없음'}</span>
+    <span class="tdkd" title="${c.day ? `${md(c.day)} 아침 오늘 할 일로 돌아옵니다` : '날짜 없이 보관'}">${c.day ? relDay(c.day) : '날짜 없음'}</span>
     <div class="tdb"><span class="tdt">${esc(c.title)}</span>${c.task_id ? `<span class="tdm">${taskChip(c)}</span>` : ''}</div>
     <button type="button" class="btn xs" data-act="td-unkeep" data-cid="${c.id}">오늘로</button>
     <button type="button" class="icbtn xs" data-act="td-menu" data-cid="${c.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
@@ -215,6 +222,9 @@ function setDone(c, on) {
     }
     Object.assign(c, { done_at: null, done_day: null, marked: false });
   }
+  // v2.8.14: Next step 줄에서 보낸 항목이면 그 줄도 완료·완료 취소
+  const ts = syncStepFromCheck(c, on);
+  if (ts) { touch(ts); if (st.ui.selectedId === ts.id && ts !== t) renderPanel(); }
   c.updated_at = now();
   persist(); refresh();
   if (t && st.ui.selectedId === t.id) renderPanel();

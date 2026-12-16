@@ -813,7 +813,8 @@ new ResizeObserver(es => {
   renderSyncLabel();
   navigator.storage?.persist?.().then(v => { settingsHtml.persisted = v; }).catch(() => {});
   setInterval(() => { renderList(); renderSide(); renderTicker(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderTicker(); renderList(); } });
+  // v2.8.14: 앱으로 돌아오면 사이드도 다시 그린다 (자정을 넘겼으면 그날 할 일이 올라오고 빨간 점이 바뀐다)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderTicker(); renderList(); renderSide(); } });
 })();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && st.doc) { persist(true); persistLogs(true); persistSlips(true); } });
 addEventListener('pagehide', () => { if (st.doc) { persist(true); persistLogs(true); persistSlips(true); } });

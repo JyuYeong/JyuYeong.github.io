@@ -3,10 +3,12 @@
 // t.next_step = { id, text, set_at } | null — 목록 중 "지금 바로 할 것"으로 지정한 한 줄(카드 칩·필터·작업 이력 창에서 씀)
 //   지정한 줄을 체크·삭제하면 지정이 풀린다(다음 줄을 자동으로 올리지 않는다). Task가 완료·취소되면 touch()에서 지정만 내린다
 // 작업 이력과는 연동하지 않는다
+// v2.8.14: 줄마다 "오늘 할 일로…"에서 날짜를 정한다(오늘·내일·모레·날짜 지정). 오늘 할 일 항목에 step_id를 남겨
+//   줄 옆에 날짜를 보이고, 오늘 할 일에서 그 항목을 완료하면 이 줄도 완료(완료 취소면 되돌림)
 import * as S from './store.js';
 import { st, selTask, taskById, persist } from './state.js';
-import { $, esc, ic, toast, openMenu } from './util.js';
-import { touch, renderPanel, renderSide } from './render.js';
+import { $, esc, ic, toast, openMenu, openDlg, dlg } from './util.js';
+import { touch, renderPanel, renderSide, renderList } from './render.js';
 
 export const NS_MAX = 50;
 const newId = () => 'N' + Math.random().toString(36).slice(2, 8);
@@ -63,6 +65,9 @@ function rename(t, s, text) {
   if (!v || v === s.text) return false;
   s.text = v;
   if (isPin(t, s)) t.next_step.text = v;
+  // 날짜를 정해 둔 오늘 할 일 항목 이름도 같이
+  const c = schedOf(t, s);
+  if (c) { c.title = v; c.updated_at = new Date().toISOString(); persist(); }
   return true;
 }
 function remove(t, s) {
@@ -75,6 +80,103 @@ function reorder(t, ids) {
   const a = stepsOf(t);
   const open = ids.map(id => a.find(s => s.id === id && !s.done_at)).filter(Boolean);
   t.steps = [...open, ...a.filter(s => !open.includes(s))];
+}
+
+// ---------- 오늘 할 일로 보내기 (v2.8.14) ----------
+// 이 줄에서 보낸, 아직 끝나지 않은 오늘 할 일 항목. v2.8.13 이전에 보낸 항목(step_id 없음)은 같은 Task·같은 글이면 이 줄 것으로 본다
+export function schedOf(t, s) {
+  if (!t || !s || !st.doc) return null;
+  const live = S.liveChecks(st.doc).filter(c => !c.done_at && c.task_id === t.id);
+  const c = live.find(x => x.step_id === s.id) || live.find(x => !x.step_id && x.title === s.text);
+  if (c && !c.step_id) c.step_id = s.id;
+  return c || null;
+}
+const WD = '일월화수목금토';
+// 오늘 · 내일 · 모레 · 12/19(금)
+export function relDay(d, today = S.todayKST()) {
+  const n = S.dayDiff(today, d);
+  if (n === 0) return '오늘';
+  if (n === 1) return '내일';
+  if (n === 2) return '모레';
+  return `${md(d)}(${WD[S.weekdayOf(d)]})`;
+}
+// 오늘 할 일 항목의 날짜: Keep이면 다시 꺼낼 날, 아니면 오늘 목록에 있음
+const schedDay = c => (c.keep ? c.day : S.todayKST());
+function schedChip(t, s) {
+  const c = schedOf(t, s);
+  if (!c) return '';
+  if (c.keep && !c.day) return '<span class="nsd" title="오늘 할 일 Keep(날짜 없음)">Keep</span>';
+  const d = schedDay(c), today = S.todayKST();
+  return `<span class="nsd${d === today ? ' now' : ''}" title="오늘 할 일 ${md(d)}">${relDay(d, today)}</span>`;
+}
+function schedDialog(t, s) {
+  const today = S.todayKST(), c = schedOf(t, s), cur = c ? (c.keep ? c.day : today) : null;
+  const quick = [0, 1, 2].map(n => {
+    const d = S.addDays(today, n);
+    return `<button type="button" class="btn nsdq${cur === d ? ' cur' : ''}" data-act="nsd-pick" data-d="${d}"><b>${['오늘', '내일', '모레'][n]}</b><small>${md(d)}(${WD[S.weekdayOf(d)]})</small></button>`;
+  }).join('');
+  openDlg('nssched', c ? '오늘 할 일 날짜 바꾸기' : '오늘 할 일로', `<form id="nsSchedForm" data-tid="${t.id}" data-sid="${s.id}" class="dlg-b" style="padding:0" autocomplete="off">
+    <p class="hint">“${esc(s.text)}”${c ? ` · 지금 ${cur ? relDay(cur, today) : 'Keep(날짜 없음)'}` : ''}</p>
+    <div class="nsdqs">${quick}</div>
+    <div class="nsdin"><input class="in" type="date" name="day" min="${today}" value="${cur && cur > S.addDays(today, 2) ? cur : S.addDays(today, 3)}" aria-label="날짜 지정">
+    <button class="btn primary" type="submit">이 날짜로</button></div>
+    <p class="hint">내일 이후로 정하면 그날 아침 오늘 할 일에 나타납니다.</p>
+    ${c ? '<button type="button" class="btn nsdrm" data-act="nsd-remove">오늘 할 일에서 빼기</button>' : ''}</form>`);
+  dlg.querySelector('.nsdq.cur, .nsdq')?.focus();
+}
+function applySched(t, s, day) {
+  const today = S.todayKST();
+  if (!day || day < today) { toast('오늘 이후 날짜를 고르세요'); return; }
+  let c = schedOf(t, s);
+  if (c) {
+    if (day === today) { if (c.keep) S.unkeepCheck(st.doc, c); }
+    else S.keepCheck(c, day);
+    if (c.title !== s.text) { c.title = s.text; c.updated_at = new Date().toISOString(); }
+  } else {
+    c = S.createCheck(st.doc, { title: s.text, task_id: t.id });
+    if (!c) return;
+    c.step_id = s.id;
+    if (day > today) S.keepCheck(c, day);
+  }
+  persist(); dlg.close(); renderSide();
+  if (st.ui.page.kind === 'today') renderList();
+  if (selTask() === t) refreshSec();
+  if (day === today) toast('오늘 할 일에 넣었습니다', { act: 'page-today', label: '오늘 할 일 보기' });
+  else toast(`${relDay(day, today)} 할 일로 정했습니다`);
+}
+function removeSched(t, s) {
+  const c = schedOf(t, s);
+  if (c) { c.deleted_at = c.updated_at = new Date().toISOString(); persist(); }
+  dlg.close(); renderSide();
+  if (st.ui.page.kind === 'today') renderList();
+  if (selTask() === t) refreshSec();
+  toast('오늘 할 일에서 뺐습니다');
+}
+dlg.addEventListener('click', e => {
+  const el = e.target.closest('[data-act^="nsd-"]');
+  const f = $('#nsSchedForm');
+  if (!el || !f) return;
+  const t = taskById(f.dataset.tid), s = t && stepById(t, f.dataset.sid);
+  if (!s) { dlg.close(); return; }
+  if (el.dataset.act === 'nsd-pick') applySched(t, s, el.dataset.d);
+  else if (el.dataset.act === 'nsd-remove') removeSched(t, s);
+});
+dlg.addEventListener('submit', e => {
+  if (e.target.id !== 'nsSchedForm') return;
+  e.preventDefault();
+  const f = e.target, t = taskById(f.dataset.tid), s = t && stepById(t, f.dataset.sid);
+  if (!s) { dlg.close(); return; }
+  applySched(t, s, String(new FormData(f).get('day') || ''));
+});
+// 오늘 할 일에서 완료·완료 취소할 때 today.js가 부른다. 바뀐 Task를 돌려준다(없으면 null)
+export function syncStepFromCheck(c, done) {
+  if (!c || !c.step_id || !c.task_id) return null;
+  const t = taskById(c.task_id), s = t && stepById(t, c.step_id);
+  if (!s) return null;
+  if (done && !s.done_at) check(t, s);
+  else if (!done && s.done_at) uncheck(t, s);
+  else return null;
+  return t;
 }
 
 const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.todayKST().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
@@ -102,7 +204,7 @@ function openRow(t, s) {
   const p = isPin(t, s);
   const body = editFor === t.id && editId === s.id
     ? `<input class="in xs" id="nsEd" maxlength="${NS_MAX}" value="${esc(s.text)}" aria-label="고칠 내용" enterkeyhint="done">`
-    : `<button type="button" class="nsv" data-act="ns-ed" data-sid="${s.id}" title="눌러서 고치기">${p ? ic('play', '', 'nspin') : ''}${esc(s.text)}</button>${p ? `<span class="nsage">${ageText(t.next_step)}</span>` : ''}`;
+    : `<button type="button" class="nsv" data-act="ns-ed" data-sid="${s.id}" title="눌러서 고치기">${p ? ic('play', '', 'nspin') : ''}${esc(s.text)}</button>${p ? `<span class="nsage">${ageText(t.next_step)}</span>` : ''}${schedChip(t, s)}`;
   return `<li class="nsi${p ? ' pin' : ''}" data-sid="${s.id}">
     <span class="tdgrip" data-grip title="끌어서 순서 변경 (Alt+↑/↓)">${ic('grip')}</span>
     <button type="button" class="tdck" data-act="ns-ck" data-sid="${s.id}" aria-label="“${esc(s.text)}” 완료"></button>
@@ -140,19 +242,12 @@ function commitEdit(t) {
   if (s && v !== undefined && rename(t, s, v)) save(t);
   else refreshSec();
 }
-function sendToday(t, s) {
-  const dup = S.liveChecks(st.doc).some(c => !c.done_at && c.task_id === t.id && c.title === s.text);
-  if (dup) { toast('이미 오늘 할 일에 있습니다', { act: 'page-today', label: '오늘 할 일 보기' }); return; }
-  S.createCheck(st.doc, { title: s.text, task_id: t.id });
-  persist(); renderSide();
-  toast('오늘 할 일에 추가했습니다', { act: 'page-today', label: '오늘 할 일 보기' });
-}
 function rowMenu(anchor, t, s) {
   const p = isPin(t, s), first = openSteps(t)[0] === s;
   openMenu(anchor, [
     p ? { label: '지정 해제', icon: ic('x'), onPick: () => { unpin(t); save(t); toast('Next step 지정을 풀었습니다'); } }
       : { label: 'Next step으로 지정', icon: ic('play'), onPick: () => { pin(t, s); save(t); toast('Next step으로 지정했습니다'); } },
-    { label: '오늘 할 일로', icon: ic('today'), onPick: () => sendToday(t, s) },
+    { label: schedOf(t, s) ? '오늘 할 일 날짜 바꾸기…' : '오늘 할 일로…', icon: ic('today'), onPick: () => schedDialog(t, s) },
     { label: '맨 위로', icon: ic('top'), disabled: first, onPick: () => { const ids = openSteps(t).map(x => x.id); ids.splice(ids.indexOf(s.id), 1); ids.unshift(s.id); reorder(t, ids); save(t); } },
     { label: '삭제', icon: ic('trash'), onPick: () => { remove(t, s); save(t); } },
   ]);
