@@ -666,8 +666,9 @@ button.topic:hover{background:var(--hover)}
 .pgs h3 .n{font-weight:600;color:var(--ink2)}
 /* 상태 칩·KPI */
 .stchips{display:flex;flex-wrap:wrap;gap:6px}
-.stc{display:inline-flex;align-items:baseline;gap:5px;height:34px;padding:0 12px;border:1px solid var(--line2);border-radius:999px;background:var(--surface);font-size:12.5px;color:var(--ink2)}
-.stc b{font-size:15px;color:var(--ink)}
+/* v2.8.15: flex + baseline 정렬이면 글자가 상자 위쪽에 붙는다 → 한 줄 인라인 상자로 두고 line-height로 세로 가운데(숫자·글자 밑선은 그대로 맞음) */
+.stc{display:inline-block;height:34px;padding:0 12px;border:1px solid var(--line2);border-radius:999px;background:var(--surface);font-size:12.5px;line-height:32px;color:var(--ink2);white-space:nowrap}
+.stc b{margin-right:5px;font-size:15px;color:var(--ink)}
 .stc:disabled{opacity:.45;cursor:default}
 .stc.delayed:not(:disabled){border-color:var(--danger-line)}
 .stc.delayed:not(:disabled) b{color:var(--danger)}
