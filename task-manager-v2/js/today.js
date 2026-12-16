@@ -27,7 +27,11 @@ function taskChip(c) {
   if (!c.task_id) return '';
   const t = taskById(c.task_id);
   if (!t) return '<span class="tdtask gone">삭제된 Task</span>';
-  return `<button type="button" class="tdtask" data-act="open" data-id="${t.id}" title="${esc(t.title)} (${t.id})">${stIcon(S.displayStatus(t))}<span>${esc(t.title)}</span></button>`;
+  return labelChips(t) + `<button type="button" class="tdtask" data-act="open" data-id="${t.id}" title="${esc(t.title)} (${t.id})">${stIcon(S.displayStatus(t))}<span>${esc(t.title)}</span></button>`;
+}
+// v2.8.16: 연결 Task의 라벨을 Task 칩 앞에 작게 (어느 고객사·프로젝트 일인지 한눈에). 누르면 라벨 보기
+function labelChips(t) {
+  return S.taskLabels(doc(), t).map(l => `<button type="button" class="tdlb" data-act="label-view" data-id="${l.id}" title="${esc(l.name)} 라벨 보기"><span class="dot" style="background:${esc(l.color || 'var(--dot)')}"></span><span>${esc(l.name)}</span></button>`).join('');
 }
 function activeRow(c, i, today) {
   const n = S.carryDays(c, today);

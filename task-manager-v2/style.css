@@ -995,6 +995,11 @@ body.dm-sheet .panel{height:94dvh}
 .tdtask .st{width:14px;height:14px}
 .tdtask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tdtask.gone{color:var(--muted);text-decoration:line-through}
+.tdlb{display:inline-flex;align-items:center;gap:5px;flex:none;max-width:100%;min-width:0;height:24px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink2);font-size:12px;font-weight:600}
+.tdlb:hover{background:var(--hover)}
+.tdlb .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.tdlb span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.td.fin .tdlb{opacity:.7}
 .td .tdtop[disabled]{visibility:hidden}
 .td.fin{background:none;border-style:dashed;min-height:44px}
 .td.fin .tdt{color:var(--muted);text-decoration:line-through}
