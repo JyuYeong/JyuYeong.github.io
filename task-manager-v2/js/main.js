@@ -441,6 +441,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('pointerdown', e => { if (st.ui.railOpen && !e.target.closest('#side')) setRail(false); });
 $('#backdrop').addEventListener('click', closePanel);
 $('#swHide').addEventListener('click', () => { st.q.hideDone = !st.q.hideDone; savePrefs(); renderList(); });
+// v2.8.18: 목록을 제목 줄만 보기 ↔ 펼쳐 보기 (기기별 기억)
+$('#btnCompact').addEventListener('click', () => { st.ui.compact = !st.ui.compact; savePrefs(); renderList(); });
 $('#ticker').addEventListener('click', e => e.currentTarget.classList.toggle('paused'));
 
 // ---------- 입력 (자동 저장) ----------

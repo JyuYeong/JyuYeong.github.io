@@ -43,6 +43,10 @@
     <div class="chips only-narrow" id="chips" role="toolbar" aria-label="라벨"></div>
     <div class="bar">
       <button class="btn" id="btnFilter" data-act="filter-sheet" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>필터·정렬<span class="cnt" id="fcnt" hidden></span></button><span class="sortlbl" id="sortLbl"></span>
+      <button class="icbtn fold" id="btnCompact" aria-pressed="false" aria-label="제목만 보기" title="제목만 보기 / 펼쳐 보기">
+        <svg class="ic ic-fold" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 10h14M5 14h14M5 18h14"/></svg>
+        <svg class="ic ic-open" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>
+      </button>
       <button class="sw" id="swHide" role="switch" aria-checked="true"><i></i>완료/취소 숨김</button>
     </div>
     <section class="list" id="list" aria-label="Task 목록"></section>

@@ -1472,3 +1472,23 @@ body.dp-full .docpane:not([hidden]){position:fixed;inset:0;z-index:24;padding-to
 body.dp-full .dph2{min-height:56px}
 #panel .pb:has(.docwrap.ed){scroll-padding-bottom:64px}
 .docwrap[data-where="inline"]:not(:focus-within) .docbar{display:none}
+
+/* ---------- v2.8.18 목록 제목만 보기 ---------- */
+.bar .fold{width:40px;height:40px;flex:none}
+.bar .fold .ic-open,.bar .fold[aria-pressed="true"] .ic-fold{display:none}
+.bar .fold[aria-pressed="true"] .ic-open{display:block}
+.bar .fold[aria-pressed="true"]{color:var(--accent)}
+.list.compact{gap:4px}
+.list.compact .gh{margin-top:6px}
+.list.compact .gh:first-child{margin-top:0}
+.card.cmp{align-items:center;gap:2px;padding:2px 8px 2px 2px;border-radius:10px}
+.card.cmp .chk{width:34px;height:34px}
+.card.cmp .row1{flex:1;min-width:0;margin:0;padding:3px 4px 3px 6px;border-radius:7px;background:var(--card-title);align-items:center;gap:7px}
+.card.cmp[aria-current="true"] .row1{background:var(--card-title-cur)}
+.card.cmp .row1 .idbtn{height:24px;padding:0 6px;font-size:11px;background:var(--surface)}
+.card.cmp .title{font-size:14px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.cmp .ub{flex:none;display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:5px;font:800 11px/1 system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif}
+.card.cmp.late .title{color:var(--danger)}
+.list.compact .asec{gap:0;padding:4px 8px}
+.list.compact .arow{padding:3px 6px}
+@media (pointer:coarse){.card.cmp .chk{width:38px;height:38px}}

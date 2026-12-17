@@ -261,7 +261,7 @@ function activeSectionHtml(items, now) {
   const rows = st.ui.activeOpen ? list.map(t => {
     const l = S.taskLabels(doc(), t)[0];
     return `<article class="arow" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
-      <div class="at">${dot(l)}<span class="title">${esc(t.title)}</span></div>${dayStripHtml(t, now)}</article>`;
+      <div class="at">${dot(l)}<span class="title">${esc(t.title)}</span></div>${st.ui.compact ? '' : dayStripHtml(t, now)}</article>`;
   }).join('') : '';
   return `<section class="asec"><button type="button" class="gh ah" data-act="toggle-active" aria-expanded="${st.ui.activeOpen}">${ic('chev')}진행 기간 중<span class="n">${list.length}</span></button>${rows}</section>`;
 }
@@ -277,7 +277,18 @@ export function planBadge(t, today) {
   const txt = n <= 0 ? '오늘' : n === 1 ? '내일' : n === 2 ? '모레' : `${+p.date.slice(5, 7)}/${+p.date.slice(8)}`;
   return `<span class="plb p${lv}" title="${p.date} 계획${p.n > 1 ? ` 외 ${p.n - 1}건` : ''}">${txt} 예정${p.n > 1 ? `<small>+${p.n - 1}</small>` : ''}</span>`;
 }
+// v2.8.18 제목만 보기: 상태 + 긴급도 약어 + 제목(+ID) 한 줄. 마감이 지난 Task는 제목만 빨간 계열
+const URG_ABBR = { urgent: 'U', high: 'H', medium: 'M', low: 'L' };
+function compactCardHtml(t, now) {
+  const ds = S.displayStatus(t, now);
+  const late = !S.isFin(t) && S.isDelayed(t, now);
+  return `<article class="card cmp${S.isFin(t) ? ' fin' : ''}${S.isReview(t) ? ' rv' : ''}${late ? ' late' : ''}" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
+    <button class="chk" data-act="menu-status" data-id="${t.id}" aria-label="상태: ${STATUS_LABEL[ds]}${S.isReview(t) && S.reviewKind(t) === 'paused' ? ' (일시 정지 중)' : ''}, 변경하려면 선택" aria-haspopup="menu">${stIcon(S.iconStatus(t, now))}</button>
+    <div class="row1"><span class="ub u-${t.urgency}" title="긴급도 ${URG_LABEL[t.urgency] || ''}">${URG_ABBR[t.urgency] || ''}</span><div class="title"${late ? ' title="마감 지남"' : ''}>${esc(t.title)}</div><button class="idbtn" data-act="copy-id" data-id="${t.id}" aria-label="Task ID ${t.id} 복사">${t.id}</button></div>
+  </article>`;
+}
 function cardHtml(t, now) {
+  if (st.ui.compact) return compactCardHtml(t, now);
   const ds = S.displayStatus(t, now);
   return `<article class="card${S.isFin(t) ? ' fin' : ''}${S.isReview(t) ? ' rv' : ''}" data-act="open" data-id="${t.id}"${st.ui.selectedId === t.id ? ' aria-current="true"' : ''}>
     <button class="chk" data-act="menu-status" data-id="${t.id}" aria-label="상태: ${STATUS_LABEL[ds]}${S.isReview(t) && S.reviewKind(t) === 'paused' ? ' (일시 정지 중)' : ''}, 변경하려면 선택" aria-haspopup="menu">${stIcon(S.iconStatus(t, now))}</button>
@@ -312,6 +323,10 @@ export function renderList() {
   $('#list').innerHTML = labelHeadHtml() + (items.length ? html
     : `<p class="empty">${liveTasks().length ? '조건에 맞는 Task가 없습니다.' : '아직 Task가 없습니다. 아래에서 추가해 보세요.'}${hidden ? `<br>(완료/취소 ${hidden}건 숨김)` : ''}</p>`);
   $('#swHide').setAttribute('aria-checked', String(q.hideDone));
+  $('#list').classList.toggle('compact', !!st.ui.compact);
+  const bc = $('#btnCompact');
+  bc.setAttribute('aria-pressed', String(!!st.ui.compact));
+  bc.setAttribute('aria-label', st.ui.compact ? '펼쳐 보기' : '제목만 보기');
   fitMemos();
 }
 
