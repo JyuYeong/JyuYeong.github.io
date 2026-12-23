@@ -106,17 +106,18 @@ function schedChip(t, s) {
   const c = schedOf(t, s);
   if (!c) return '';
   if (c.keep && !c.day) return '<span class="nsd" title="오늘 할 일 Keep(날짜 없음)">Keep</span>';
+  if (S.isWinCheck(c)) return `<span class="nsd" title="기간 안에 ${md(c.win.from)}~${md(c.win.to)}">~${md(c.win.to)}</span>`;
   const d = schedDay(c), today = S.todayKST();
   return `<span class="nsd${d === today ? ' now' : ''}" title="오늘 할 일 ${md(d)}">${relDay(d, today)}</span>`;
 }
 function schedDialog(t, s) {
-  const today = S.todayKST(), c = schedOf(t, s), cur = c ? (c.keep ? c.day : today) : null;
+  const today = S.todayKST(), c = schedOf(t, s), cur = c && !S.isWinCheck(c) ? (c.keep ? c.day : today) : null;
   const quick = [0, 1, 2].map(n => {
     const d = S.addDays(today, n);
     return `<button type="button" class="btn nsdq${cur === d ? ' cur' : ''}" data-act="nsd-pick" data-d="${d}"><b>${['오늘', '내일', '모레'][n]}</b><small>${md(d)}(${WD[S.weekdayOf(d)]})</small></button>`;
   }).join('');
   openDlg('nssched', c ? '오늘 할 일 날짜 바꾸기' : '오늘 할 일로', `<form id="nsSchedForm" data-tid="${t.id}" data-sid="${s.id}" class="dlg-b" style="padding:0" autocomplete="off">
-    <p class="hint">“${esc(s.text)}”${c ? ` · 지금 ${cur ? relDay(cur, today) : 'Keep(날짜 없음)'}` : ''}</p>
+    <p class="hint">“${esc(s.text)}”${c ? ` · 지금 ${cur ? relDay(cur, today) : S.isWinCheck(c) ? `기간 안에(~${md(c.win.to)})` : 'Keep(날짜 없음)'}` : ''}</p>
     <div class="nsdqs">${quick}</div>
     <div class="nsdin"><input class="in" type="date" name="day" min="${today}" value="${cur && cur > S.addDays(today, 2) ? cur : S.addDays(today, 3)}" aria-label="날짜 지정">
     <button class="btn primary" type="submit">이 날짜로</button></div>
@@ -129,8 +130,8 @@ function applySched(t, s, day) {
   if (!day || day < today) { toast('오늘 이후 날짜를 고르세요'); return; }
   let c = schedOf(t, s);
   if (c) {
-    if (day === today) { if (c.keep) S.unkeepCheck(st.doc, c); }
-    else S.keepCheck(c, day);
+    S.placeCheck(st.doc, c, day);
+    if (c.win) { delete c.win; delete c.win_today; c.updated_at = new Date().toISOString(); }
     if (c.title !== s.text) { c.title = s.text; c.updated_at = new Date().toISOString(); }
   } else {
     c = S.createCheck(st.doc, { title: s.text, task_id: t.id });

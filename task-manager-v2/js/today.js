@@ -1,4 +1,5 @@
 // V5.7: 오늘 할 일 — 오늘 지금 할 일과 처리 순서. 빠른 입력(# 으로 Task 연결), 끌어서 순서 변경, Keep(나중으로 미루기)
+// v2.8.20: Work | Home 탭, 기간 안에 할 일, 반복
 // 데이터는 core 문서의 checks (store.js). 화면은 #page에 그리되, 입력칸은 다시 그려도 지워지지 않도록 뼈대를 유지한다
 import * as S from './store.js';
 import { st, taskById, persist } from './state.js';
@@ -10,8 +11,16 @@ import { syncStepFromCheck, relDay } from './ns.js';
 const doc = () => st.doc;
 const now = () => new Date().toISOString();
 const md = d => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}`; };
-// 이번 세션만 기억하는 접힘 상태
-const ui = { doneOpen: true, keepOpen: true, histOpen: false, sug: [], sugIdx: 0, taskId: null };
+// 이번 세션만 기억하는 접힘 상태. space: 보고 있는 탭(다른 화면에서 들어오면 항상 Work)
+const ui = { space: 'work', doneOpen: true, keepOpen: true, repOpen: false, soonOpen: false, histOpen: false };
+const SPACES = [['work', 'Work'], ['home', 'Home']];
+const mine = c => S.spaceOf(c) === ui.space;
+export function leaveToday() { ui.space = 'work'; }
+// "# 으로 Task 찾기"가 붙는 입력칸: 위쪽 빠른 입력, 기간·반복 창의 제목
+const pick = {
+  tdInput: { sugBox: 'tdSug', linkBox: 'tdLink', sug: [], idx: 0, taskId: null },
+  tdDTitle: { sugBox: 'tdDSug', linkBox: 'tdDLink', sug: [], idx: 0, taskId: null },
+};
 let dragging = false;
 
 // 사이드바·상단 아이콘의 남은 개수·빨간 점에 쓴다. v2.8.14: 첫 화면이 쪽지라 오늘 할 일 화면을 열지 않아도
@@ -19,7 +28,7 @@ let dragging = false;
 export function remainingCount() {
   if (!st.doc) return 0;
   if (!dragging && S.rollChecks(st.doc)) persist();
-  return S.activeChecks(st.doc).length;
+  return S.dueCount(st.doc, 'work') + S.dueCount(st.doc, 'home');
 }
 
 // ---------- 그리기 ----------
@@ -33,12 +42,57 @@ function taskChip(c) {
 function labelChips(t) {
   return S.taskLabels(doc(), t).map(l => `<button type="button" class="tdlb" data-act="label-view" data-id="${l.id}" title="${esc(l.name)} 라벨 보기"><span class="dot" style="background:${esc(l.color || 'var(--dot)')}"></span><span>${esc(l.name)}</span></button>`).join('');
 }
+// ---------- 기간 안에 · 반복 표시 (v2.8.20) ----------
+const WD = '일월화수목금토';
+const mdw = d => `${md(d)}(${WD[S.weekdayOf(d)]})`;
+// 남은 날: 오늘을 포함해 센다 (수요일까지면 화요일에 "내일까지", 월요일에 "3일 남음")
+function winLeft(w, today) {
+  const n = S.dayDiff(today, w.to);
+  if (n < 0) return `<span class="tdw over">${-n}일 지남</span>`;
+  if (n === 0) return '<span class="tdw last">오늘까지</span>';
+  if (n === 1) return '<span class="tdw near">내일까지</span>';
+  return `<span class="tdw" title="오늘 포함">${n + 1}일 남음</span>`;
+}
+function winDays(w, today) {
+  const t = `${mdw(w.from)}~${mdw(w.to)}`;
+  if (S.dayDiff(w.from, w.to) > 6) return `<span class="tdwr">${md(w.from)}~${md(w.to)}</span>`;
+  return `<span class="tdwd" role="img" aria-label="${t}" title="${t}">${S.rangeDays(w.from, w.to).map(d => `<i class="${d < today ? 'past' : d === today ? 'now' : ''}">${WD[S.weekdayOf(d)]}</i>`).join('')}</span>`;
+}
+function winRow(c, today) {
+  const n = S.dayDiff(today, c.win.to), soon = c.win.from > today;
+  return `<li class="td win${soon ? ' soon' : n < 0 ? ' over' : n === 0 ? ' last' : ''}" data-cid="${c.id}">
+    <button type="button" class="tdck" data-act="td-done" data-cid="${c.id}" aria-label="“${esc(c.title)}” 완료"></button>
+    <div class="tdb"><span class="tdt">${esc(c.title)}</span><span class="tdm">${winDays(c.win, today)}${soon ? `<span class="tdwr">${mdw(c.win.from)}부터</span>` : winLeft(c.win, today)}${taskChip(c)}</span></div>
+    <button type="button" class="btn xs" data-act="td-pull" data-cid="${c.id}" title="오늘 목록으로 내려 순서를 정합니다">오늘 하기</button>
+    <button type="button" class="icbtn xs" data-act="td-menu" data-cid="${c.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
+  </li>`;
+}
+function winHtml(today) {
+  const all = S.winChecks(doc()).filter(mine), on = all.filter(c => c.win.from <= today), soon = all.filter(c => c.win.from > today);
+  return `<section class="tdsec tdwin"><div class="tdsh"><span class="gh">기간 안에${on.length ? `<span class="n">${on.length}</span>` : ''}</span><button type="button" class="icbtn xs" data-act="td-win-new" aria-label="기간 안에 할 일 추가" title="기간 안에 할 일 추가">${ic('plus')}</button></div>
+    ${on.length ? `<ul class="tdlist">${on.map(c => winRow(c, today)).join('')}</ul>` : ''}
+    ${soon.length ? `<button type="button" class="gh tdh" data-act="td-sec" data-k="soon" aria-expanded="${ui.soonOpen}">${ic('chev')}예정<span class="n">${soon.length}</span></button>${ui.soonOpen ? `<ul class="tdlist">${soon.map(c => winRow(c, today)).join('')}</ul>` : ''}` : ''}</section>`;
+}
+const ruleText = r => (r.mode === 'after' ? `${r.n}일마다`
+  : r.mode === 'week' ? `매주 ${[1, 2, 3, 4, 5, 6, 0].filter(d => r.days.includes(d)).map(d => WD[d]).join('·')}`
+    : `매월 ${r.day === 31 ? '말일' : r.day + '일'}`);
+const repChip = c => (c.rep ? `<span class="tdrep" title="반복: ${ruleText(c.rep)}${c.rep.mode === 'after' ? ' (완료일부터)' : ''}">${ic('rep')}${ruleText(c.rep)}</span>` : '');
+function repRow(c, today) {
+  const last = S.lastRepDone(doc(), c);
+  const next = !c.keep ? '오늘 목록에 있음' : c.day ? `다음 ${mdw(c.day)}` : '날짜 없음';
+  return `<li class="td kept rep" data-cid="${c.id}">
+    <div class="tdb"><span class="tdt">${esc(c.title)}</span><span class="tdm">${repChip(c)}<span class="tdwr">${next}${last ? ` · 마지막 ${last === today ? '오늘' : mdw(last)}` : ''}</span>${taskChip(c)}</span></div>
+    ${c.keep ? `<button type="button" class="btn xs" data-act="td-done" data-cid="${c.id}" title="예정일 전에 했을 때">지금 했음</button>` : ''}
+    <button type="button" class="icbtn xs" data-act="td-menu" data-cid="${c.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
+  </li>`;
+}
 function activeRow(c, i, today) {
   const n = S.carryDays(c, today);
+  const tags = `${n ? `<span class="tdcarry" title="${md(c.day)}부터 미뤄짐">+${n}일</span>` : ''}${c.win ? winLeft(c.win, today) : ''}${repChip(c)}${taskChip(c)}`;
   return `<li class="td" data-cid="${c.id}">
     <span class="tdgrip" data-grip title="끌어서 순서 변경 (Alt+↑/↓)">${ic('grip')}</span>
     <button type="button" class="tdck" data-act="td-done" data-cid="${c.id}" aria-label="“${esc(c.title)}” 완료"></button>
-    <div class="tdb"><span class="tdt">${esc(c.title)}</span>${n || c.task_id ? `<span class="tdm">${n ? `<span class="tdcarry" title="${md(c.day)}부터 미뤄짐">+${n}일</span>` : ''}${taskChip(c)}</span>` : ''}</div>
+    <div class="tdb"><span class="tdt">${esc(c.title)}</span>${tags ? `<span class="tdm">${tags}</span>` : ''}</div>
     <button type="button" class="icbtn xs tdtop" data-act="td-top" data-cid="${c.id}" aria-label="맨 위로"${i === 0 ? ' disabled' : ''}>${ic('top')}</button>
     <button type="button" class="icbtn xs" data-act="td-menu" data-cid="${c.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
   </li>`;
@@ -53,14 +107,14 @@ function doneRow(c, past = false) {
 function keepRow(c) {
   return `<li class="td kept" data-cid="${c.id}">
     <span class="tdkd" title="${c.day ? `${md(c.day)} 아침 오늘 할 일로 돌아옵니다` : '날짜 없이 보관'}">${c.day ? relDay(c.day) : '날짜 없음'}</span>
-    <div class="tdb"><span class="tdt">${esc(c.title)}</span>${c.task_id ? `<span class="tdm">${taskChip(c)}</span>` : ''}</div>
+    <div class="tdb"><span class="tdt">${esc(c.title)}</span>${c.task_id || c.rep ? `<span class="tdm">${repChip(c)}${taskChip(c)}</span>` : ''}</div>
     <button type="button" class="btn xs" data-act="td-unkeep" data-cid="${c.id}">오늘로</button>
     <button type="button" class="icbtn xs" data-act="td-menu" data-cid="${c.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
   </li>`;
 }
 function histHtml(today) {
   const from = S.addDays(today, -13);
-  const done = S.liveChecks(doc()).filter(c => c.done_at && c.done_day && c.done_day < today && c.done_day >= from)
+  const done = S.liveChecks(doc()).filter(c => mine(c) && c.done_at && c.done_day && c.done_day < today && c.done_day >= from)
     .sort((a, b) => (a.done_day !== b.done_day ? (a.done_day < b.done_day ? 1 : -1) : a.done_at < b.done_at ? -1 : 1));
   if (!done.length) return '<p class="hint">최근 2주 동안 끝낸 항목이 없습니다.</p>';
   let html = '', cur = '';
@@ -72,27 +126,36 @@ function histHtml(today) {
 }
 function bodyHtml() {
   const today = S.todayKST();
-  const act = S.activeChecks(doc()), done = S.doneChecksOn(doc(), today), kept = S.keptChecks(doc());
+  const [act, done, kept, reps] = [S.activeChecks(doc()), S.doneChecksOn(doc(), today), S.keptChecks(doc()), S.repChecks(doc())].map(a => a.filter(mine));
   const sec = (key, open, title, n, inner) => `<section class="tdsec"><button type="button" class="gh tdh" data-act="td-sec" data-k="${key}" aria-expanded="${open}">${ic('chev')}${title}<span class="n">${n}</span></button>${open ? inner : ''}</section>`;
-  return (act.length ? `<ol class="tdlist" id="tdList">${act.map((c, i) => activeRow(c, i, today)).join('')}</ol>`
+  return winHtml(today) + `<div class="gh tdnow">오늘${act.length ? `<span class="n">${act.length}</span>` : ''}</div>` + (act.length ? `<ol class="tdlist" id="tdList">${act.map((c, i) => activeRow(c, i, today)).join('')}</ol>`
     : `<p class="empty tdempty">${done.length ? '오늘 할 일을 모두 끝냈습니다.' : '오늘 할 일을 위에 적어 보세요.<br>순서는 끌어서 바꾸고, 미룰 일은 메뉴에서 Keep 하세요.'}</p>`)
     + (done.length ? sec('done', ui.doneOpen, '완료', done.length, `<ul class="tdlist">${done.map(doneRow).join('')}</ul>`) : '')
     + (kept.length ? sec('keep', ui.keepOpen, 'Keep', kept.length, `<ul class="tdlist">${kept.map(keepRow).join('')}</ul>`) : '')
+    + `<section class="tdsec"><div class="tdsh"><button type="button" class="gh tdh" data-act="td-sec" data-k="rep" aria-expanded="${ui.repOpen}">${ic('chev')}반복<span class="n">${reps.length || ''}</span></button><button type="button" class="icbtn xs" data-act="td-rep-new" aria-label="반복 할 일 추가" title="반복 할 일 추가">${ic('plus')}</button></div>
+      ${ui.repOpen ? (reps.length ? `<ul class="tdlist">${reps.map(c => repRow(c, today)).join('')}</ul>` : '<p class="hint">주기적으로 할 일을 등록하면 날짜가 된 날 오늘 목록에 올라옵니다.</p>') : ''}</section>`
     + sec('hist', ui.histOpen, '지난 기록', '', ui.histOpen ? histHtml(today) : '');
 }
 function headCount() {
   const today = S.todayKST();
-  const a = S.activeChecks(doc()).length, d = S.doneChecksOn(doc(), today).length;
+  const a = S.activeChecks(doc()).filter(mine).length, d = S.doneChecksOn(doc(), today).filter(mine).length;
   return `${dayLabel(today)}${a || d ? ` · 남은 ${a} · 완료 ${d}` : ''}`;
 }
-function linkHtml() {
-  const t = ui.taskId && taskById(ui.taskId);
-  if (!t) return '';
-  return `<span class="lkc">${ic('link')}<span class="t">${esc(t.title)}</span><button type="button" data-act="td-unlink-new" aria-label="Task 연결 해제">${ic('x')}</button></span>`;
+// 탭: 보고 있지 않은 쪽에 오늘 챙길 일이 있으면 빨간 점
+function tabsHtml() {
+  return SPACES.map(([k, name]) => {
+    const on = ui.space === k, n = on ? 0 : S.dueCount(doc(), k);
+    return `<button type="button" data-act="td-space" data-k="${k}" aria-pressed="${on}"${n ? ` class="rd" aria-label="${name} (남은 ${n}개)" title="남은 ${n}개"` : ''}><span>${name}</span></button>`;
+  }).join('');
 }
-function sugHtml() {
-  if (!ui.sug.length) return '';
-  return ui.sug.map(({ t }, i) => `<button type="button" class="sug${i === ui.sugIdx ? ' on' : ''}" data-act="td-pick" data-id="${t.id}" role="option" aria-selected="${i === ui.sugIdx}">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}</span><span class="sub">${t.id}</span></button>`).join('');
+function linkHtml(p) {
+  const t = p.taskId && taskById(p.taskId);
+  if (!t) return '';
+  return `<span class="lkc">${ic('link')}<span class="t">${esc(t.title)}</span><button type="button" data-act="td-unlink-new" data-for="${p.linkBox}" aria-label="Task 연결 해제">${ic('x')}</button></span>`;
+}
+function sugHtml(p) {
+  if (!p.sug.length) return '';
+  return p.sug.map(({ t }, i) => `<button type="button" class="sug${i === p.idx ? ' on' : ''}" data-act="td-pick" data-id="${t.id}" role="option" aria-selected="${i === p.idx}">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}</span><span class="sub">${t.id}</span></button>`).join('');
 }
 
 // views.js의 renderPage에서 부른다
@@ -100,7 +163,7 @@ export function renderToday(el) {
   if (dragging) return;
   if (S.rollChecks(doc())) persist();
   if (el.dataset.key !== 'today') {
-    el.innerHTML = `<div class="pgh"><h2>${ic('today')}오늘 할 일</h2></div>
+    el.innerHTML = `<div class="pgh"><h2>${ic('today')}오늘 할 일</h2><div class="seg xs tdtabs" id="tdTabs" role="group" aria-label="업무·개인 구분"></div></div>
       <p class="pgsub tdsub" id="tdSub"></p>
       <form class="tdform" id="tdForm" autocomplete="off">
         <div class="tdin"><input class="in" id="tdInput" maxlength="200" placeholder="할 일 입력 후 Enter · #으로 Task 연결" aria-label="오늘 할 일 추가" enterkeyhint="done">
@@ -111,8 +174,10 @@ export function renderToday(el) {
       <div id="tdBody"></div>`;
     el.dataset.key = 'today';
     el.scrollTop = 0;
-    $('#tdLink').innerHTML = linkHtml();
+    $('#tdLink').innerHTML = linkHtml(pick.tdInput);
   }
+  const tabs = $('#tdTabs'), th = tabsHtml();
+  if (tabs.dataset.h !== th) { const f = tabs.contains(document.activeElement); tabs.innerHTML = tabs.dataset.h = th; if (f) tabs.querySelector('[aria-pressed="true"]').focus(); }
   $('#tdSub').textContent = headCount();
   $('#tdBody').innerHTML = bodyHtml();
 }
@@ -128,32 +193,29 @@ function hashQuery(input) {
   if (i < 0 || (i > 0 && !/\s/.test(before[i - 1]))) return null;
   return { start: i, end: before.length, q: before.slice(i + 1) };
 }
-function refreshSug() {
-  const input = $('#tdInput');
-  const h = input && hashQuery(input);
-  ui.sug = !h ? [] : h.q.trim() ? findTasks(h.q, []).slice(0, 8) : openTasks(8);
-  ui.sugIdx = 0;
-  const box = $('#tdSug');
-  if (box) box.innerHTML = sugHtml() || (h && h.q.trim() ? '<p class="hint">맞는 Task가 없습니다</p>' : '');
+function refreshSug(input) {
+  const p = pick[input.id], h = hashQuery(input);
+  p.sug = !h ? [] : h.q.trim() ? findTasks(h.q, []).slice(0, 8) : openTasks(8);
+  p.idx = 0;
+  $('#' + p.sugBox).innerHTML = sugHtml(p) || (h && h.q.trim() ? '<p class="hint">맞는 Task가 없습니다</p>' : '');
 }
-function pickTask(id) {
-  const input = $('#tdInput');
-  const h = hashQuery(input);
+function pickTask(input, id) {
+  const p = pick[input.id], h = hashQuery(input);
   if (h) {
     const v = input.value;
     input.value = (v.slice(0, h.start) + v.slice(h.end)).replace(/\s{2,}/g, ' ');
     input.setSelectionRange(h.start, h.start);
   }
-  ui.taskId = id; ui.sug = [];
-  $('#tdSug').innerHTML = '';
-  $('#tdLink').innerHTML = linkHtml();
+  p.taskId = id; p.sug = [];
+  $('#' + p.sugBox).innerHTML = '';
+  $('#' + p.linkBox).innerHTML = linkHtml(p);
   input.focus();
 }
 function addItems(lines) {
-  const items = lines.map(x => x.replace(/(^|\s)#\S*$/, '').trim()).filter(Boolean);
+  const p = pick.tdInput, items = lines.map(x => x.replace(/(^|\s)#\S*$/, '').trim()).filter(Boolean);
   if (!items.length) return 0;
-  for (const title of items) S.createCheck(doc(), { title, task_id: ui.taskId && taskById(ui.taskId) ? ui.taskId : null });
-  ui.taskId = null;
+  for (const title of items) S.createCheck(doc(), { title, task_id: p.taskId && taskById(p.taskId) ? p.taskId : null, space: ui.space });
+  p.taskId = null;
   $('#tdLink').innerHTML = '';
   persist(); refresh();
   const list = $('#tdList');
@@ -161,17 +223,17 @@ function addItems(lines) {
   return items.length;
 }
 
-document.addEventListener('input', e => { if (e.target.id === 'tdInput') refreshSug(); });
+document.addEventListener('input', e => { if (pick[e.target.id]) refreshSug(e.target); });
 document.addEventListener('keydown', e => {
-  if (e.target.id === 'tdInput') {
-    if (ui.sug.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+  const p = pick[e.target.id];
+  if (p) {
+    if (!p.sug.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      ui.sugIdx = (ui.sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + ui.sug.length) % ui.sug.length;
-      $('#tdSug').innerHTML = sugHtml();
-      return;
-    }
-    if (ui.sug.length && (e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) { e.preventDefault(); pickTask(ui.sug[ui.sugIdx].t.id); return; }
-    if (e.key === 'Escape' && ui.sug.length) { e.preventDefault(); ui.sug = []; $('#tdSug').innerHTML = ''; return; }
+      p.idx = (p.idx + (e.key === 'ArrowDown' ? 1 : -1) + p.sug.length) % p.sug.length;
+      $('#' + p.sugBox).innerHTML = sugHtml(p);
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) { e.preventDefault(); pickTask(e.target, p.sug[p.idx].t.id); }
+    else if (e.key === 'Escape') { e.preventDefault(); p.sug = []; $('#' + p.sugBox).innerHTML = ''; }
     return;
   }
   // 오늘 목록 안에서 Alt+↑/↓ 로 순서 변경
@@ -190,8 +252,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('submit', e => {
   if (e.target.id !== 'tdForm') return;
   e.preventDefault();
-  const input = $('#tdInput');
-  if (ui.sug.length) { pickTask(ui.sug[ui.sugIdx].t.id); return; }
+  const input = $('#tdInput'), p = pick.tdInput;
+  if (p.sug.length) { pickTask(input, p.sug[p.idx].t.id); return; }
   if (addItems([input.value])) input.value = '';
   input.focus();
 });
@@ -229,6 +291,11 @@ function setDone(c, on) {
   // v2.8.14: Next step 줄에서 보낸 항목이면 그 줄도 완료·완료 취소
   const ts = syncStepFromCheck(c, on);
   if (ts) { touch(ts); if (st.ui.selectedId === ts.id && ts !== t) renderPanel(); }
+  // v2.8.20: 반복이면 다음 항목을 바로 Keep에 (완료 취소면 거둔다)
+  if (on && c.rep) {
+    const n = S.spawnRep(doc(), c);
+    if (n) msg = `다음은 ${mdw(n.day)}입니다${msg ? ` · ${msg}` : ''}`;
+  } else if (!on) S.unspawnRep(doc(), c);
   c.updated_at = now();
   persist(); refresh();
   if (t && st.ui.selectedId === t.id) renderPanel();
@@ -262,6 +329,112 @@ function linkSugHtml(q) {
   if (!list.length) return '<p class="hint">맞는 Task가 없습니다</p>';
   return list.map(({ t }) => `<button type="button" class="sug" data-act="td-link-pick" data-id="${t.id}">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}</span><span class="sub">${t.id}</span></button>`).join('');
 }
+// ---------- 기간 · 반복 창 (v2.8.20) ----------
+const titleField = (c, p) => {
+  Object.assign(p, { sug: [], idx: 0, taskId: c ? c.task_id : null });
+  return `<div class="tdf"><input class="in" id="tdDTitle" name="title" maxlength="200" value="${c ? esc(c.title) : ''}" placeholder="할 일 · #으로 Task 연결" aria-label="할 일" required>
+    <div class="tdlink" id="tdDLink">${linkHtml(p)}</div><div class="tdsug" id="tdDSug" role="listbox" aria-label="연결할 Task"></div></div>`;
+};
+// 이번 주는 금요일까지, 다음 주는 월~금. 주말에는 "이번 주"를 고를 수 없다
+function weekRange(k, today = S.todayKST()) {
+  const mon = S.addDays(today, -((S.weekdayOf(today) + 6) % 7));
+  if (k === 'next') return { from: S.addDays(mon, 7), to: S.addDays(mon, 11) };
+  const fri = S.addDays(mon, 4);
+  return fri < today ? null : { from: today, to: fri };
+}
+function winDialog(c) {
+  const w = c?.win || weekRange('this') || weekRange('next');
+  const btn = (k, name) => { const r = weekRange(k); return `<button type="button" class="btn nsdq" data-act="tdd-week" data-k="${k}"${r ? '' : ' disabled'}><b>${name}</b><small>${r ? `${mdw(r.from)}~${mdw(r.to)}` : '지났습니다'}</small></button>`; };
+  openDlg('tdwin', c?.win ? '기간 바꾸기' : '기간 안에 할 일', `<form id="tdWinForm" data-cid="${c ? c.id : ''}" class="dlg-b" style="padding:0" autocomplete="off">
+    ${titleField(c, pick.tdDTitle)}
+    <div class="nsdqs two">${btn('this', '이번 주')}${btn('next', '다음 주')}</div>
+    <div class="nsdin"><input class="in" type="date" name="from" value="${w.from}" aria-label="시작일" required><span>~</span><input class="in" type="date" name="to" value="${w.to}" aria-label="종료일" required></div>
+    <button class="btn primary" type="submit">저장</button></form>`);
+  markWeek();
+  if (!c) $('#tdDTitle').focus();
+}
+function markWeek() {
+  const f = $('#tdWinForm');
+  for (const b of f.querySelectorAll('[data-act="tdd-week"]')) { const r = weekRange(b.dataset.k); b.classList.toggle('cur', !!r && f.from.value === r.from && f.to.value === r.to); }
+}
+function repDialog(c) {
+  const r = c?.rep || { mode: 'after', n: 7 }, today = S.todayKST();
+  const modes = [['after', '완료일부터'], ['week', '매주'], ['month', '매월']];
+  const wd = r.mode === 'week' ? r.days : [S.weekdayOf(today)], dom = r.mode === 'month' ? r.day : +today.slice(8);
+  openDlg('tdrep', c?.rep ? '반복 바꾸기' : '반복 할 일', `<form id="tdRepForm" data-cid="${c ? c.id : ''}" class="dlg-b" style="padding:0" autocomplete="off">
+    ${titleField(c, pick.tdDTitle)}
+    <div class="seg xs" role="group" aria-label="반복 기준">${modes.map(([k, name]) => `<button type="button" data-act="tdd-mode" data-k="${k}" aria-pressed="${r.mode === k}">${name}</button>`).join('')}</div>
+    <div class="tdrm" data-m="after"><span class="tdrn"><input class="in" type="number" name="n" min="1" max="999" inputmode="numeric" value="${r.mode === 'after' ? r.n : 7}" aria-label="반복 간격(일)">일마다</span>
+      ${[[7, '1주'], [14, '2주'], [30, '30일']].map(([n, name]) => `<button type="button" class="btn xs" data-act="tdd-n" data-n="${n}">${name}</button>`).join('')}
+      <p class="hint">완료한 날부터 셉니다. 늦게 하면 다음 날짜도 그만큼 밀립니다.</p></div>
+    <div class="tdrm" data-m="week"><div class="seg xs tdwk" role="group" aria-label="요일">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-act="tdd-wd" data-d="${d}" aria-pressed="${wd.includes(d)}">${WD[d]}</button>`).join('')}</div>
+      <p class="hint">늦게 끝내도 요일은 그대로입니다.</p></div>
+    <div class="tdrm" data-m="month"><select class="in" name="dom" aria-label="날짜">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${dom === i + 1 ? ' selected' : ''}>${i === 30 ? '말일' : `${i + 1}일`}</option>`).join('')}</select>
+      <p class="hint">늦게 끝내도 날짜는 그대로입니다. 그 달에 없는 날이면 말일로 합니다.</p></div>
+    <label class="tdrd">${c?.rep ? '이번 날짜' : '첫 날짜'}<input class="in" type="date" name="day" value="${c?.rep ? c.day || today : today}" required></label>
+    <button class="btn primary" type="submit">저장</button></form>`);
+  showMode();
+  if (!c) $('#tdDTitle').focus();
+}
+const repForm = () => $('#tdRepForm');
+const modeOf = f => f.querySelector('[data-act="tdd-mode"][aria-pressed="true"]').dataset.k;
+function ruleOf(f) {
+  const mode = modeOf(f);
+  if (mode === 'after') { const n = Math.floor(+f.n.value); return n >= 1 && n <= 999 ? { mode, n } : null; }
+  if (mode === 'month') return { mode, day: +f.dom.value };
+  const days = [...f.querySelectorAll('[data-act="tdd-wd"][aria-pressed="true"]')].map(b => +b.dataset.d);
+  return days.length ? { mode, days } : null;
+}
+function showMode() { const f = repForm(), m = modeOf(f); for (const x of f.querySelectorAll('.tdrm')) x.hidden = x.dataset.m !== m; }
+// 요일·날짜를 바꾸면 거기에 맞는 가장 가까운 날로
+function fitDay() { const f = repForm(), r = ruleOf(f); if (r && r.mode !== 'after') f.day.value = S.repFirst(r, S.todayKST()); }
+dlg.addEventListener('click', e => {
+  const b = e.target.closest('[data-act^="tdd-"]');
+  if (!b || b.disabled) return;
+  const f = b.closest('form');
+  switch (b.dataset.act) {
+    case 'tdd-week': { const r = weekRange(b.dataset.k); f.from.value = r.from; f.to.value = r.to; markWeek(); break; }
+    case 'tdd-n': f.n.value = b.dataset.n; break;
+    case 'tdd-wd': b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); fitDay(); break;
+    case 'tdd-mode':
+      for (const x of f.querySelectorAll('[data-act="tdd-mode"]')) x.setAttribute('aria-pressed', String(x === b));
+      showMode(); fitDay(); break;
+  }
+});
+dlg.addEventListener('change', e => {
+  if (e.target.name === 'dom' && repForm()) fitDay();
+  const f = e.target.form;
+  if (f?.id !== 'tdWinForm' || e.target.type !== 'date') return;
+  // 시작일을 종료일 뒤로 옮기면 종료일도 같이
+  if (e.target.name === 'from' && f.to.value < f.from.value) f.to.value = f.from.value;
+  markWeek();
+});
+dlg.addEventListener('submit', e => {
+  const f = e.target;
+  if (f.id !== 'tdWinForm' && f.id !== 'tdRepForm') return;
+  e.preventDefault();
+  const p = pick.tdDTitle;
+  if (p.sug.length) { pickTask($('#tdDTitle'), p.sug[p.idx].t.id); return; }
+  const title = f.title.value.replace(/(^|\s)#\S*$/, '').trim();
+  if (!title) { toast('할 일을 적어 주세요'); return; }
+  const isWin = f.id === 'tdWinForm', rule = isWin ? null : ruleOf(f);
+  if (isWin && f.to.value < f.from.value) { toast('종료일이 시작일보다 빠릅니다'); return; }
+  if (!isWin && !rule) { toast(modeOf(f) === 'week' ? '요일을 하나 이상 고르세요' : '간격은 1~999일로 적어 주세요'); return; }
+  const task_id = p.taskId && taskById(p.taskId) ? p.taskId : null;
+  let c = f.dataset.cid ? S.checkById(doc(), f.dataset.cid) : null;
+  if (f.dataset.cid && (!c || c.done_at)) { dlg.close(); return; } // 창을 연 사이 다른 기기에서 끝내거나 지운 항목
+  if (!c) c = S.createCheck(doc(), { title, task_id, space: ui.space });
+  Object.assign(c, { title, task_id, updated_at: now() });
+  if (isWin) {
+    c.win = { from: f.from.value, to: f.to.value };
+    c.win_today = false; c.keep = false;
+    if (c.win.from > S.todayKST()) ui.soonOpen = true;
+  } else {
+    S.setRep(doc(), c, rule, f.day.value);
+    if (c.keep) toast(`${mdw(c.day)}에 오늘 할 일로 올라옵니다`);
+  }
+  persist(); dlg.close(); refresh();
+});
 dlg.addEventListener('input', e => { if (e.target.id === 'tdLinkQ') $('#tdLinkSug').innerHTML = linkSugHtml(e.target.value); });
 dlg.addEventListener('keydown', e => { if (e.target.id === 'tdLinkQ' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#tdLinkSug .sug')?.click(); } });
 dlg.addEventListener('submit', e => {
@@ -283,23 +456,50 @@ dlg.addEventListener('submit', e => {
   persist(); dlg.close(); refresh();
 });
 
+// 기간 안에 → 오늘 목록. 기한 표시는 따라온다
+function pull(c) {
+  S.unkeepCheck(doc(), c); c.win_today = true;
+  persist(); refresh(); toast('오늘 목록에 넣었습니다');
+}
 function itemMenu(anchor, c) {
   const t = c.task_id ? taskById(c.task_id) : null;
   const items = [];
   const tmr = S.addDays(S.todayKST(), 1);
   const keepTo = day => () => { S.keepCheck(c, day); persist(); refresh(); toast(day ? `${md(day)}에 다시 꺼냅니다` : 'Keep에 보관했습니다'); };
-  if (!c.done_at) {
+  if (S.isWinCheck(c)) {
+    items.push({ label: '오늘 하기', icon: ic('today'), onPick: () => pull(c) });
+    items.push({ label: '기간 바꾸기…', onPick: () => winDialog(c) });
+    items.push({ head: true, label: '항목' });
+  } else if (!c.done_at && c.win) {
+    items.push({ label: '기간 안에로 되돌리기', onPick: () => { c.win_today = false; c.updated_at = now(); persist(); refresh(); } });
+    items.push({ label: '기간 바꾸기…', onPick: () => winDialog(c) });
+    items.push({ head: true, label: '항목' });
+  } else if (!c.done_at) {
+    if (c.rep) {
+      items.push({ head: true, label: `반복 · ${ruleText(c.rep)}` });
+      items.push({ label: '이번은 건너뛰기', onPick: () => { const d = S.skipRep(c); persist(); refresh(); toast(`다음은 ${mdw(d)}입니다`); } });
+      items.push({ label: '반복 바꾸기…', icon: ic('rep'), onPick: () => repDialog(c) });
+    }
     items.push({ head: true, label: 'Keep (나중으로)' });
     items.push({ label: '내일', sub: md(tmr), onPick: keepTo(tmr) });
     items.push({ label: '날짜 지정…', onPick: () => keepDialog(c) });
-    items.push({ label: '날짜 없이 보관', onPick: keepTo(null) });
+    if (!c.rep) items.push({ label: '날짜 없이 보관', onPick: keepTo(null) });
     if (c.keep) items.push({ label: '오늘로 꺼내기', onPick: () => { S.unkeepCheck(doc(), c); persist(); refresh(); } });
     items.push({ head: true, label: '항목' });
   }
+  if (!c.done_at && !c.rep && !c.win) {
+    items.push({ label: '기간 안에로…', onPick: () => winDialog(c) });
+    items.push({ label: '반복으로…', icon: ic('rep'), onPick: () => repDialog(c) });
+  }
+  const to = S.spaceOf(c) === 'home' ? 'work' : 'home', toName = to === 'home' ? 'Home' : 'Work';
+  items.push({ label: `${toName}${to === 'home' ? '으로' : '로'} 옮기기`, onPick: () => {
+    if (to === 'home') c.space = 'home'; else delete c.space;
+    c.updated_at = now(); persist(); refresh(); toast(`${toName}${to === 'home' ? '으로' : '로'} 옮겼습니다`);
+  } });
   items.push({ label: '이름 고치기', icon: ic('edit'), onPick: () => editDialog(c) });
   items.push({ label: t ? 'Task 바꾸기…' : 'Task 연결…', icon: ic('link'), onPick: () => linkDialog(c) });
   if (c.task_id) items.push({ label: 'Task 연결 해제', onPick: () => { c.task_id = null; c.updated_at = now(); persist(); refresh(); } });
-  items.push({ label: '삭제', icon: ic('trash'), onPick: () => {
+  items.push({ label: c.rep && !c.done_at ? '반복 끝내기 (삭제)' : '삭제', icon: ic('trash'), onPick: () => {
     c.deleted_at = now(); c.updated_at = c.deleted_at; persist(); refresh();
     toast('삭제했습니다', { act: 'td-restore', id: c.id, label: '실행 취소' });
   } });
@@ -318,8 +518,16 @@ document.addEventListener('click', e => {
     case 'td-menu': if (c) itemMenu(el, c); break;
     case 'td-unkeep': if (c) { S.unkeepCheck(doc(), c); persist(); refresh(); } break;
     case 'td-sec': { const k = el.dataset.k + 'Open'; ui[k] = !ui[k]; refresh(); $(`[data-act="td-sec"][data-k="${el.dataset.k}"]`)?.focus(); break; }
-    case 'td-pick': e.preventDefault(); pickTask(el.dataset.id); break;
-    case 'td-unlink-new': ui.taskId = null; $('#tdLink').innerHTML = ''; $('#tdInput').focus(); break;
+    case 'td-space': ui.space = el.dataset.k; refresh(); break;
+    case 'td-win-new': winDialog(null); break;
+    case 'td-rep-new': ui.repOpen = true; refresh(); repDialog(null); break;
+    case 'td-pull': if (c) pull(c); break;
+    case 'td-pick': e.preventDefault(); pickTask($(el.closest('#tdDSug') ? '#tdDTitle' : '#tdInput'), el.dataset.id); break;
+    case 'td-unlink-new': {
+      const id = el.dataset.for === 'tdDLink' ? 'tdDTitle' : 'tdInput';
+      pick[id].taskId = null; $('#' + el.dataset.for).innerHTML = ''; $('#' + id).focus();
+      break;
+    }
     case 'td-link-pick': {
       const x = S.checkById(doc(), $('#tdLinkDlg')?.dataset.cid);
       if (x) { x.task_id = el.dataset.id; x.updated_at = now(); persist(); refresh(); }

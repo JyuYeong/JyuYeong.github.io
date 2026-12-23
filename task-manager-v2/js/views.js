@@ -6,7 +6,7 @@ import { $, esc, ic, stIcon } from './util.js';
 import { renderMd } from './md.js';
 import { dayLabel, scopeBtns, kindBadge, planDoneBtn } from './logs.js';
 import { vaultPageHtml, vaultLabelSection } from './vaultui.js';
-import { renderToday } from './today.js';
+import { renderToday, leaveToday } from './today.js';
 import { renderSlips, leaveSlipsPage } from './slips.js';
 import { reviewBadge, lastWorkHtml, planBadge } from './render.js';
 
@@ -168,6 +168,7 @@ export function renderPage() {
   $('#page').hidden = isList;
   document.querySelector('.app').dataset.page = p.kind;
   if (p.kind !== 'slips') leaveSlipsPage();
+  if (p.kind !== 'today') leaveToday();
   if (isList) return;
   if (p.kind === 'today') { renderToday($('#page')); return; }
   if (p.kind === 'slips') { renderSlips($('#page')); return; }
