@@ -246,6 +246,7 @@ export function afterPanelRender(keep) {
     document.querySelectorAll('.docbar[data-where="inline"]').forEach(b => b.classList.add('on'));
     const ta = Ed.ed.ta;
     if (keep.focused && ta) { ta.focus({ preventScroll: true }); ta.setSelectionRange(...keep.sel); }
+    Ed.syncBar(); // 서식 버튼 줄이 새로 그려졌다
   } else release();
   renderDocPane();
 }

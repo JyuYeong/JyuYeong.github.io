@@ -623,11 +623,13 @@ dialog[data-kind="ticker"]{width:min(660px,calc(100vw - 24px))} /* 티커: 문�
 .sug .st{width:16px;height:16px}
 .sug .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sug .sub{font:500 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted)}
-.mdbar{display:flex;align-items:center;gap:4px}
-.mdbar button{min-width:36px;height:32px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);font-size:13px;color:var(--ink2)}
+.mdbar{display:flex;align-items:center;gap:2px}
+.mdbar button{flex:none;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center}
+.mdbar button:hover{background:var(--hover)}
 .mdbar button:disabled{opacity:.4}
-.mdbar .pvbtn{margin-left:auto}
-.mdbar .pvbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.mdbar .pvbtn{margin-left:auto;width:auto;padding:0 10px;gap:6px;font-size:13px}
+@media (max-width:519px){.mdbar .pvbtn{width:36px;padding:0}.mdbar .pvbtn span{display:none}}
+.mdbar .pvbtn[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
 .mdin{height:auto;min-height:150px;padding:10px 12px;font-size:14.5px;line-height:1.5;resize:vertical;font-family:inherit}
 .mdprev{min-height:150px;padding:10px 12px;border:1px dashed var(--line2);border-radius:12px}
 .cnt2{float:right;font-variant-numeric:tabular-nums}
@@ -1243,12 +1245,14 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .blind.wait{border-style:dashed;cursor:help}
 .blind.wait::before{content:"🔒 다른 기기 대기"}
 /* 서식 버튼 줄: 키보드 위에 붙도록 아래에 고정 */
-.slbar{position:sticky;bottom:0;z-index:2;display:flex;gap:4px;padding:6px;background:var(--surface);border:1px solid var(--line2);border-radius:12px;overflow-x:auto;scrollbar-width:none;box-shadow:0 -4px 14px var(--shadow)}
+.slbar{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--line2);border-radius:12px;overflow-x:auto;scrollbar-width:none;box-shadow:0 -4px 14px var(--shadow)}
 .slbar::-webkit-scrollbar{display:none}
-.slbar button{flex:none;min-width:38px;height:36px;padding:0 9px;border:1px solid var(--line2);border-radius:9px;background:var(--surface);color:var(--ink2);font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+.slbar button{flex:none;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center}
 .slbar button:hover{background:var(--hover)}
-.slbar button .ic{width:16px;height:16px}
-.slbar .hlx,.mdbar .hlx{background:var(--sl-mark);padding:0 3px;border-radius:3px;font-size:13px}
+.slbar button[aria-pressed="true"]{background:var(--accent-weak);color:var(--accent-ink)}
+.slbar button[aria-disabled="true"]{opacity:.28;background:none;cursor:default}
+.slbar .sep,.mdbar .sep{flex:none;width:1px;height:20px;margin:0 4px;background:var(--line2)}
+@media (max-width:519px){.slbar .sep{margin:0 1px}} /* 휴대폰: 오른쪽에 다음 버튼이 살짝 걸쳐 보이게(옆으로 밀 수 있다는 표시) */
 /* Task 상세: 쪽지 N장 */
 .slsec{padding-top:4px;padding-bottom:4px}
 .slpl{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:13px;font-weight:600;color:var(--ink2);text-align:left}
@@ -1492,3 +1496,15 @@ body.dp-full .dph2{min-height:56px}
 .list.compact .asec{gap:0;padding:4px 8px}
 .list.compact .arow{padding:3px 6px}
 @media (pointer:coarse){.card.cmp .chk{width:38px;height:38px}}
+
+/* ---------- v2.8.19 서식 버튼 아이콘, 글머리 단계 표시 ---------- */
+:root{--sl-pen:#F2C230;--sl-guide:#DCE0E8}
+@media (prefers-color-scheme:dark){:root{--sl-pen:#D9AC2B;--sl-guide:#313846}}
+/* 윗단계마다 옅은 세로선 (글머리 점의 가운데, 20px 간격). 지금 줄이 속한 묶음은 파란 선(--gk: 그 선의 단계, sliped.js syncDepth) */
+.sln.k-ul,.sln.k-ol{--sl-lines:repeating-linear-gradient(90deg,var(--sl-guide) 0 1px,transparent 1px 20px) 16px 0/calc(var(--ind,0) * 20px) 100% no-repeat;border-radius:0;background:var(--sl-lines)}
+.sln.gon{background:linear-gradient(var(--accent),var(--accent)) calc(15.5px + var(--gk,0) * 20px) 0/2px 100% no-repeat,var(--sl-lines)}
+/* 편집 줄: 은은한 배경, 글머리·번호·인용은 제자리(왼쪽 여백은 sliped.js hang이 입력칸에 준다) */
+.sln.editing{background-color:var(--accent-weak);box-shadow:none}
+.sln.editing.k-ul,.sln.editing.k-ol,.sln.editing.k-q{padding-left:0}
+.sln.editing.k-ol{display:block}
+.sln.editing.k-code,.sln.editing.k-fence,.sln.editing.k-tr{background-color:var(--sl-code);box-shadow:inset 2px 0 0 var(--accent)}

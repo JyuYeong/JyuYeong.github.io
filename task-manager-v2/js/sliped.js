@@ -190,6 +190,7 @@ function paint() {
   ed.host.innerHTML = linesHtml(ed.lines, infos, ed.blind);
   shownBlk = activeBlk();
   shownTb = activeTb();
+  syncDepth();
 }
 // 커서가 다른 표로 들어가거나 나오면 그 표의 줄만 다시 그린다 (원문 ↔ 표)
 let shownTb = 0;
@@ -279,6 +280,55 @@ function kindClass() {
   const box = ed.ta.parentElement;
   box.className = `sln editing k-${f.kind}`;
   if (f.ind) box.style.setProperty('--ind', f.ind); else box.style.removeProperty('--ind');
+  hang(f);
+  syncDepth();
+}
+// ---------- 단계 표시 (v2.8.19) ----------
+// 편집 줄을 제자리에: 글머리·번호·인용 줄은 편집 중에도 본문 글자가 그려질 때와 같은 자리에 오게 한다.
+// 원문의 들여쓰기 공백과 기호(`  - `)는 입력칸 왼쪽 여백 안으로 내어 건다(text-indent 음수). 원문·커서 위치 계산은 그대로
+const hangCtx = document.createElement('canvas').getContext('2d');
+function hang(f) {
+  const ta = ed.ta, m = isDeep(f) || f.kind === 'q' ? ta.value.match(PFX_RE) : null;
+  if (!m) { ta.style.paddingLeft = ta.style.textIndent = ''; return; }
+  const cs = getComputedStyle(ta);
+  hangCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const w = s => hangCtx.measureText(s.replace(/\t/g, '  ')).width;
+  const base = 8 + (f.ind || 0) * 20;
+  // 그려진 줄의 본문 시작 자리 (style.css의 .sln.k-ul / .k-ol / .k-q와 같은 값)
+  const x = f.kind === 'ul' ? base + 18 : f.kind === 'q' ? base + 15 : base + Math.max(parseFloat(cs.fontSize) * 1.3, w(f.num)) + 6;
+  ta.style.paddingLeft = `${x}px`;
+  ta.style.textIndent = `${Math.max(-w(m[0]), 6 - x - w(m[1]))}px`; // 기호가 왼쪽 밖으로 잘리지 않게
+}
+const isDeep = f => f?.kind === 'ul' || f?.kind === 'ol';
+// 지금 줄과 같은 묶음(윗단계가 같은 줄들)에 파란 안내선. 옅은 안내선은 CSS가 그린다
+function syncDepth() {
+  if (!ed.host) return;
+  const f = ed.ta ? infos[ed.active] : null;
+  let s = 0, e = -1;
+  if (isDeep(f) && f.ind) {
+    const inside = k => infos[k] && ['ul', 'ol', 'q', 'code', 'fence'].includes(infos[k].kind) && (infos[k].ind || 0) >= f.ind;
+    s = e = ed.active;
+    while (inside(s - 1)) s--;
+    while (inside(e + 1)) e++;
+  }
+  ed.host.querySelectorAll('.sln').forEach((el, i) => {
+    const on = i >= s && i <= e && isDeep(infos[i]);
+    if (on) { el.classList.add('gon'); el.style.setProperty('--gk', f.ind - 1); }
+    else if (el.classList.contains('gon')) { el.classList.remove('gon'); el.style.removeProperty('--gk'); }
+  });
+  syncBar();
+}
+// 서식 버튼 상태: 지금 줄의 종류는 눌린 모양, 더 못 옮기는 들여쓰기·내어쓰기는 흐리게
+// (disabled로 하면 누를 때 휴대폰 키보드가 내려가므로 aria-disabled만)
+export function syncBar() {
+  const mine = !ed.host ? null : ed.owner === 'memo' ? '#vmBar' : ed.owner === 'doc' ? `.docbar[data-where="${ed.host.dataset.where}"]` : '#slBar';
+  const f = ed.ta ? infos[ed.active] : null;
+  const now = f && { ul: 'li', ol: 'ol', q: 'q', h: 'h' }[f.kind];
+  document.querySelectorAll('.slbar').forEach(bar => {
+    const on = !!f && bar.matches(mine);
+    for (const v of ['li', 'ol', 'q', 'h']) bar.querySelector(`[data-v="${v}"]`)?.setAttribute('aria-pressed', String(on && now === v));
+    for (const [v, dir] of [['out', -1], ['in', 1]]) bar.querySelector(`[data-v="${v}"]`)?.setAttribute('aria-disabled', String(on && !canShift(ed.ta.value, dir)));
+  });
 }
 let emitTimer;
 function emit() {
@@ -337,7 +387,7 @@ export function commit(repaint = true) {
   ed.last = { line: i, disp: ta.selectionStart };
   ed.ta = null; ed.active = -1; ed.tokens = [];
   if (repaint) paint();
-  else { infos = analyze(ed.lines); const box = ta.parentElement; if (box?.isConnected) { const t = document.createElement('div'); t.innerHTML = lineHtml(i); box.replaceWith(t.firstElementChild); } }
+  else { infos = analyze(ed.lines); const box = ta.parentElement; if (box?.isConnected) { const t = document.createElement('div'); t.innerHTML = lineHtml(i); box.replaceWith(t.firstElementChild); } syncDepth(); }
   if (repaint) refreshFences(); else setTimeout(() => { if (!ed.ta) refreshFences(); }, 0);
   if (changed) emit();
   lockLine(i);
@@ -351,6 +401,7 @@ function repaintLine(i) {
   infos = analyze(ed.lines);
   const t = document.createElement('div'); t.innerHTML = lineHtml(i);
   el.replaceWith(t.firstElementChild);
+  syncDepth();
 }
 async function lockLine(i) {
   const raw = ed.lines[i];
@@ -631,16 +682,29 @@ const MAX_IND = 6;
 // V8.9: 인용 줄도 들여 쓸 수 있고, ``` 줄에서 들여 쓰면 코드 블록 전체(여는 줄~닫는 줄)가 함께 움직인다
 const canIndent = v => UL_RE.test(v) || OL_RE.test(v) || Q_RE.test(v) || FENCE_RE.test(v);
 const shiftLine = (v, dir) => (dir > 0 ? '  ' + v : v.slice(Math.min(2, v.match(/^ */)[0].length)));
+// 글머리·번호는 윗줄(인용·코드·빈 줄은 건너뜀)보다 한 단계까지만 깊어진다 (v2.8.19). 이미 더 깊은 줄은 그대로 두고 내어쓰기만 된다
+function maxInd(v) {
+  if (!UL_RE.test(v) && !OL_RE.test(v)) return MAX_IND;
+  for (let k = ed.active - 1; k >= 0; k--) {
+    const f = infos[k];
+    if (isDeep(f)) return Math.min(MAX_IND, f.ind + 1);
+    if (!['q', 'code', 'fence', 'empty'].includes(f?.kind)) break;
+  }
+  return 0;
+}
+function canShift(v, dir) {
+  if (!canIndent(v)) return false;
+  const lead = v.match(/^ */)[0].length;
+  return dir > 0 ? lead < maxInd(v) * 2 : lead > 0;
+}
 export function indent(dir) {
   if (!ed.host) return false;
   if (!ed.ta) activate(ed.lines.length - 1, 'end');
   const ta = ed.ta;
   if (!ta) return false;
   const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
-  if (!canIndent(v)) return false;
+  if (!canShift(v, dir)) return false;
   const lead = v.match(/^ */)[0].length;
-  if (dir > 0 && lead >= MAX_IND * 2) return false;
-  if (dir < 0 && !lead) return false;
   if (FENCE_RE.test(v)) { // 코드 블록 통째로
     const i = ed.active;
     const f = infos[i] || {};
@@ -792,6 +856,7 @@ export function unmount() {
   const b = flush();
   if (ed.host) ed.host.removeEventListener('click', onHostClick);
   ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null; ed.owner = 'slip'; ed.blind = true; ed.onRelease = null;
+  syncBar();
   return b;
 }
 // 편집기를 다른 곳이 가져갈 때: 지금 주인에게 저장하고 내려놓게 한다 (주인이 onRelease를 주지 않았으면 그냥 내려놓기)

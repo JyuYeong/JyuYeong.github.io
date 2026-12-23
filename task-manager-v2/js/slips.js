@@ -183,10 +183,18 @@ function linksHtml(p) {
   return `${chips}<button type="button" class="btn xs sladd" data-act="sl-link">${ic('link')}${chips ? '연결 추가' : '연결'}</button>
     ${p.filed_at ? `<span class="slfiled">${ic('check')}이력으로 정리됨 ${md(S.kstDateOf(p.filed_at) || p.day)}<button type="button" class="lnk" data-act="sl-unfile">되돌리기</button></span>` : ''}`;
 }
-const BAR = [['b', '<b>B</b>', '굵게'], ['hl', '<span class="hlx">형</span>', '하이라이트'], ['s', '<s>S</s>', '취소선'], ['li', '•', '글머리'], ['ol', '1.', '번호'], ['out', '⇤', '내어쓰기 (Shift+Tab)'], ['in', '⇥', '들여쓰기 (Tab)'], ['q', '❝', '인용'], ['h', '<b>T</b>', '소주제 (줄 배경)'], ['code', '&lt;/&gt;', '인라인 코드'], ['codeblock', '{ }', '코드 블록'], ['table', ic('table'), '표 (표 안에서는 열 추가 · Tab 칸 이동)'], ['blind', ic('lock'), '블라인드 (가려서 암호화)']];
+// 서식 버튼 (쪽지·Task 문서·보안메모 공용). v2.8.19: 글자 기호 대신 같은 규격의 아이콘, 성격별로 묶고 사이에 구분선
+const BAR = [
+  [['b', 'fB', '굵게'], ['hl', 'fHl', '하이라이트'], ['s', 'fS', '취소선']],
+  [['li', 'fUl', '글머리'], ['ol', 'fOl', '번호'], ['out', 'fOut', '내어쓰기 (Shift+Tab)'], ['in', 'fIn', '들여쓰기 (Tab)']],
+  [['q', 'fQ', '인용'], ['h', 'fH', '소주제 (줄 배경)']],
+  [['code', 'fCode', '인라인 코드'], ['codeblock', 'fBlock', '코드 블록'], ['table', 'table', '표 (표 안에서는 열 추가 · Tab 칸 이동)']],
+  [['blind', 'eyeOff', '블라인드 (가려서 암호화)']],
+];
+const barOf = groups => groups.map(g => g.map(([k, i, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${ic(i)}</button>`).join('')).join('<i class="sep" aria-hidden="true"></i>');
+export const barHtml = () => barOf(BAR);
 // 보안메모용(블라인드 없음, V8.5)
-export const BAR_MEMO = BAR.filter(([k]) => k !== 'blind').map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
-export const barHtml = () => BAR.map(([k, l, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${l}</button>`).join('');
+export const BAR_MEMO = barOf(BAR.slice(0, -1));
 
 // views.js의 renderPage에서 부른다
 export function renderSlips(el) {
@@ -635,7 +643,7 @@ document.addEventListener('click', e => {
 }, true);
 document.addEventListener('click', e => { if (e.target.id === 'slDayIn') { try { e.target.showPicker(); } catch { /* 지원 안 함 */ } } });
 // 서식 버튼을 눌러도 입력칸 포커스를 잃지 않게
-document.addEventListener('mousedown', e => { if (e.target.closest('#slBar button, #vmBar button, #docBar button')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.slbar button')) e.preventDefault(); });
 document.addEventListener('input', e => {
   if (e.target.id === 'slQ') { ui.q = e.target.value; paintSide(); }
   if (e.target.id === 'slDayIn' && e.target.value) { ui.day = e.target.value > S.todayKST() ? S.todayKST() : e.target.value; ui.target = null; paintSide(); }

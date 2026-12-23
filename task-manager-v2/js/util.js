@@ -39,12 +39,24 @@ const P = {
   grip: '<circle cx="9" cy="6.5" r="1.3"/><circle cx="15" cy="6.5" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="17.5" r="1.3"/><circle cx="15" cy="17.5" r="1.3"/>',
   top: '<path d="M6 5h12M12 20V9.5M7.5 13.5L12 9l4.5 4.5"/>',
   note: '<path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6M9 18h3"/>',
-  table: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.7h17M3.5 14.6h17M10 4.5v15"/>',
   expand: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   shrink: '<path d="M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5"/>',
   slip: '<path d="M5 4.5h14v11l-4.5 4.5H5z"/><path d="M19 15.5h-4.5V20"/><path d="M8.5 9h7M8.5 12.5h4"/>',
   search: '<circle cx="11" cy="11" r="6.2"/><path d="M20 20l-4.6-4.6"/>',
   back: '<path d="M9.5 14.5L4.5 9.5l5-5"/><path d="M4.5 9.5H14a5.5 5.5 0 010 11h-3"/>',
+  // 서식 버튼 (v2.8.19)
+  fB: '<path d="M7.5 5h5.3a3.4 3.4 0 010 6.8H7.5zM7.5 11.8h6.2a3.6 3.6 0 010 7.2H7.5z" stroke-width="2.5"/>',
+  fHl: '<path d="M9 13.2L16.2 5a1.6 1.6 0 012.3-.1l1 .9a1.6 1.6 0 01.1 2.3L12.4 16H9z"/><path d="M4 20.2h16" stroke="var(--sl-pen)" stroke-width="3.4"/>',
+  fS: '<path d="M16.2 7.6C15.5 6 13.9 5 12 5 9.6 5 7.7 6.3 7.7 8.3c0 1 .5 1.8 1.3 2.4M7.6 16c.7 1.9 2.4 3 4.5 3 2.5 0 4.4-1.3 4.4-3.4 0-.6-.1-1.1-.4-1.6"/><path d="M4 12.3h16"/>',
+  fUl: '<path d="M10 6.5h10M10 12h10M10 17.5h10"/><g fill="currentColor" stroke="none"><circle cx="5" cy="6.5" r="1.7"/><circle cx="5" cy="12" r="1.7"/><circle cx="5" cy="17.5" r="1.7"/></g>',
+  fOl: '<path d="M11 6.5h9M11 12h9M11 17.5h9"/><path d="M4 5.3L5.7 4.2v5.3M3.9 15.3a1.5 1.5 0 012.9.5c0 1.2-2.9 2-2.9 3.9h3.1" stroke-width="1.7"/>',
+  fOut: '<path d="M4 5.5h16M12 10h8M12 14h8M4 18.5h16M7.5 9.3L4.5 12l3 2.7"/>',
+  fIn: '<path d="M4 5.5h16M12 10h8M12 14h8M4 18.5h16M4.5 9.3l3 2.7-3 2.7"/>',
+  fQ: '<path d="M10 7C7 7.8 5 10 5 13.5V17h5.2v-5H7.4M19 7c-3 .8-5 3-5 6.5V17h5.2v-5h-2.8"/>',
+  fH: '<path d="M4 5v14" stroke-width="3"/><path d="M9 6.5h11M14.5 6.5V18"/>',
+  fCode: '<path d="M8 7.5L3.5 12 8 16.5M16 7.5l4.5 4.5-4.5 4.5M13.5 5.5l-3 13"/>',
+  fBlock: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M10 9.3L7.3 12l2.7 2.7M14 9.3l2.7 2.7-2.7 2.7"/>',
 };
 export const ic = (name, style = '', cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"${style ? ` style="${style}"` : ''}>${P[name]}</svg>`;
 

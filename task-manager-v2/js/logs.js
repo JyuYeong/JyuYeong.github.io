@@ -252,9 +252,9 @@ finePointer.addEventListener?.('change', fitLogBody);
 addEventListener('resize', fitLogBody);
 
 // 서식 도구 막대 (작업 이력 창·보안메모 창 공용). 지금 열린 창의 textarea.mdin / .mdprev에 적용한다
-export const mdBarHtml = () => `<div class="mdbar" role="toolbar" aria-label="서식">
-      <button type="button" data-act="md-h" title="제목">H</button><button type="button" data-act="md-b" title="굵게"><b>B</b></button><button type="button" data-act="md-hl" title="하이라이트"><span class="hlx">형</span></button><button type="button" data-act="md-li" title="글머리">•</button><button type="button" data-act="md-ol" title="번호 목록">1.</button><button type="button" data-act="md-q" title="인용">❝</button><button type="button" data-act="md-code" title="코드 (여러 줄을 고르면 코드 블록)">&lt;/&gt;</button>
-      <button type="button" class="pvbtn" data-act="md-preview" aria-pressed="false">미리보기</button></div>`;
+// v2.8.19: 쪽지 서식 버튼과 같은 아이콘
+const MDBAR = [[['h', 'fH', '소주제'], ['b', 'fB', '굵게'], ['hl', 'fHl', '하이라이트']], [['li', 'fUl', '글머리'], ['ol', 'fOl', '번호']], [['q', 'fQ', '인용'], ['code', 'fCode', '코드 (여러 줄을 고르면 코드 블록)']]];
+export const mdBarHtml = () => `<div class="mdbar" role="toolbar" aria-label="서식">${MDBAR.map(g => g.map(([k, i, t]) => `<button type="button" data-act="md-${k}" title="${t}" aria-label="${t}">${ic(i)}</button>`).join('')).join('<i class="sep" aria-hidden="true"></i>')}<button type="button" class="pvbtn" data-act="md-preview" aria-pressed="false" title="미리보기" aria-label="미리보기">${ic('eye')}<span>미리보기</span></button></div>`;
 // 서식 버튼: 선택 영역을 감싸거나 줄 앞에 기호를 붙인다
 export function mdFormat(kind) {
   const ta = dlg.querySelector('textarea.mdin');
