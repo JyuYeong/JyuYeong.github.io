@@ -5,7 +5,7 @@ import { esc, ic, openDlg, dlgIs, setDlgBody } from './util.js';
 import { visibleTasks, byCreated } from './render.js';
 import * as Sync from './sync.js';
 
-export const APP_VERSION = 'v2.8.22'; // 버전 규칙은 ROADMAP 2.1. 참고
+export const APP_VERSION = 'v2.8.23'; // 버전 규칙은 ROADMAP 2.1. 참고
 const doc = () => st.doc;
 const live = arr => arr.filter(x => !x.deleted_at);
 const seg = (field, options, cur) => `<div class="seg xs" role="group">${options.map(([v, l]) => `<button type="button" data-act="set-${field}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -158,24 +158,32 @@ export function holidaysHtml() {
 }
 
 // ---------- 티커 ----------
-export const TK_STATE = { on: ['표시 중', 'on'], off: ['꺼짐', ''], outside: ['시간대 외', ''], scheduled: ['시작 전', ''], expired: ['만료', 'exp'] };
+export const TK_STATE = { on: ['표시 중', 'on'], off: ['꺼짐', ''], outside: ['시간대 외', ''], scheduled: ['시작 전', ''], expired: ['만료', 'exp'], waiting: ['차례 전', ''], unlinked: ['할 일을 고르세요', 'exp'] };
+const TK_WHEN = { date: '항상·기간', week: '매주', month: '매월', rep: '주기 관리 할 일' };
 export function tickerHtml() {
   const set = S.tickerSettings(doc());
   const now = S.nowKST();
   const list = live(doc().ticker).sort(byCreated);
   const sw = c => `<span class="swatch" style="background:var(--tk-${c}-bg);box-shadow:0 0 0 1px var(--line2)"></span>`;
   const rows = list.map(k => {
-    const [lbl, cls] = TK_STATE[S.tickerState(k, now)];
+    const [lbl, cls] = TK_STATE[S.tickerState(k, now, doc())];
     const fld = (f, type, label, extra = '') => `<input class="in" type="${type}" data-kid="${k.id}" data-kf="${f}" value="${esc(k[f] || '')}" aria-label="${label}"${extra}>`;
     const clr = (v, l, label, on) => `<button type="button" class="tkclr" data-act="tk-clear" data-id="${k.id}" data-v="${v}" aria-label="${label}" title="${label}"${on ? '' : ' hidden'}>${l}</button>`;
+    const when = S.tickerWhen(k);
+    const sel = (f, label, opts, cur) => `<select class="in" data-kid="${k.id}" data-kf="${f}" aria-label="${label}">${opts.map(([v, l]) => `<option value="${v}"${String(v) === String(cur ?? '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    const wdo = [1, 2, 3, 4, 5, 6, 0].map(d => [d, WDK[d]]), dmo = Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? '말일' : `${i + 1}일`]);
+    const whenHtml = `<span class="tw">표시${sel('when', '표시 방식', Object.entries(TK_WHEN), when)}</span>` + (when === 'week' ? `<span class="tw">${sel('w_from', '시작 요일', wdo, k.w_from)}~${sel('w_to', '끝 요일', wdo, k.w_to)}</span>`
+      : when === 'month' ? `<span class="tw">${sel('m_from', '시작 날짜', dmo, k.m_from)}~${sel('m_to', '끝 날짜', dmo, k.m_to)}</span>`
+        : when === 'rep' ? `<span class="tw tkrep">${sel('rep_sid', '주기 관리 할 일', [['', '할 일 고르기'], ...S.repChecks(doc()).filter(c => c.rep.mode !== 'none').map(c => [c.rep.sid, c.title])], k.rep_sid)}</span>`
+          : `<span class="tw tw-f">기간${fld('start_date', 'date', '표시 시작일')}~${fld('expire_date', 'date', '표시 종료일')}${clr('date', '항상', '기간 지우기 (항상 표시)', k.start_date || k.expire_date)}</span>`);
     return `<div class="tkrow${k.enabled ? '' : ' off'}" data-row="${k.id}">
       <div class="r1"><button type="button" class="sw" role="switch" data-act="tk-toggle" data-id="${k.id}" aria-checked="${k.enabled}" aria-label="띠에 표시"><i></i></button>${fld('text', 'text', '문장', ' maxlength="120"')}<button type="button" class="icbtn sm" data-act="tk-del" data-id="${k.id}" aria-label="문장 삭제">${ic('trash')}</button></div>
-      <div class="r2"><span class="tw">강조<span class="lvseg" role="group" aria-label="강조">${Object.entries(S.TICKER_LEVELS).map(([v, l]) => `<button type="button" data-act="tk-level" data-id="${k.id}" data-v="${v}" aria-pressed="${S.tickerLevel(k) === v}" class="lv-${v}">${l}</button>`).join('')}</span></span><span class="tw tw-f">기간${fld('start_date', 'date', '표시 시작일')}~${fld('expire_date', 'date', '표시 종료일')}${clr('date', '항상', '기간 지우기 (항상 표시)', k.start_date || k.expire_date)}</span><span class="tw tw-f">매일${fld('daily_from', 'time', '표시 시작 시각')}~${fld('daily_to', 'time', '표시 종료 시각')}${clr('daily', '종일', '시간대 지우기 (종일 표시)', k.daily_from || k.daily_to)}</span><span class="tkst ${cls}">${lbl}</span></div>
+      <div class="r2"><span class="tw">강조<span class="lvseg" role="group" aria-label="강조">${Object.entries(S.TICKER_LEVELS).map(([v, l]) => `<button type="button" data-act="tk-level" data-id="${k.id}" data-v="${v}" aria-pressed="${S.tickerLevel(k) === v}" class="lv-${v}">${l}</button>`).join('')}</span></span>${whenHtml}<span class="tw tw-f">매일${fld('daily_from', 'time', '표시 시작 시각')}~${fld('daily_to', 'time', '표시 종료 시각')}${clr('daily', '종일', '시간대 지우기 (종일 표시)', k.daily_from || k.daily_to)}</span><span class="tkst ${cls}">${lbl}</span></div>
     </div>`;
   }).join('');
   return `<div class="fsec"><span class="fl">띠 색상</span>${seg('tkcolor', Object.entries(S.TICKER_COLORS).map(([v, l]) => [v, sw(v) + l]), set.color)}</div>
     <div class="fsec"><span class="fl">띠 위치</span>${seg('tkpos', [['top', '위'], ['bottom', '아래']], set.position)}</div>
     <div class="fsec"><span class="fl">문장</span><div class="tkset">${rows || '<p class="hint">아직 문장이 없습니다.</p>'}</div></div>
     <form class="prow" id="tkForm" autocomplete="off"><input class="in" name="text" maxlength="120" placeholder="새 문장" aria-label="새 문장" required><button class="btn primary" type="submit">추가</button></form>
-    <p class="hint">켜 둔 문장만 띠에 흐릅니다. 기간은 시작일·종료일 중 하나만 넣어도 되고, "항상"을 누르면 기간을 지워 다시 늘 표시합니다. 시작일 전에는 "시작 전", 종료일이 지나면 "만료"로 남습니다. 매일 시간대는 시작과 끝을 모두 넣어야 적용되고, 시작이 끝보다 늦으면 자정을 넘깁니다("종일"을 누르면 시간대를 지웁니다). 띠를 누르면 일시정지합니다.</p>`;
+    <p class="hint">켜 둔 문장만 띠에 흐릅니다. "주기 관리 할 일"은 그 할 일이 오늘 목록에 올라온 날부터 흐르고 완료하면 다음 차례까지 멈춥니다. "매주"·"매월"은 고른 요일·날짜 동안 흐릅니다. 기간은 시작일·종료일 중 하나만 넣어도 되고, "항상"을 누르면 기간을 지워 다시 늘 표시합니다. 시작일 전에는 "시작 전", 종료일이 지나면 "만료"로 남습니다. 매일 시간대는 시작과 끝을 모두 넣어야 적용되고, 시작이 끝보다 늦으면 자정을 넘깁니다("종일"을 누르면 시간대를 지웁니다). 띠를 누르면 일시정지합니다.</p>`;
 }

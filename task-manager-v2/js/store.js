@@ -389,6 +389,15 @@ export function addHoliday(doc, date, name) {
   return { ok: true };
 }
 export function removeHoliday(doc, date) { setHolidays(doc, holidays(doc).filter(h => h.date !== date)); }
+// v2.8.23 챙길 Task "오늘은 그만 보기": 설정 항목 하나에 { day(업무일), ids }. 날이 바뀌면 저절로 풀린다
+const GL_ID = 'S-glance';
+export function glanceOff(doc) { const s = doc.settings.find(x => x.id === GL_ID && !x.deleted_at); return s && s.day === workToday() && Array.isArray(s.ids) ? s.ids : []; }
+export function addGlanceOff(doc, id) {
+  const ids = [...new Set([...glanceOff(doc), id])], ts = nowIso();
+  let s = doc.settings.find(x => x.id === GL_ID);
+  if (!s) { s = { id: GL_ID, created_at: ts }; doc.settings.push(s); }
+  Object.assign(s, { day: workToday(), ids, updated_at: ts, deleted_at: null });
+}
 export const holidayOf = (doc, date) => holidays(doc).find(h => h.date === date) || null;
 // 쉬는 날 종류: 'sun' | 'sat' | 'hol' | ''
 export function restKind(doc, date) {
@@ -409,10 +418,29 @@ export function inDailyWindow(time, from, to) {
   if (!from || !to || from === to) return true;
   return from < to ? time >= from && time < to : time >= from || time < to;
 }
-// 'scheduled'(시작일 전) | 'expired'(종료일 지남) | 'off' | 'outside'(매일 시간대 밖) | 'on'
-export function tickerState(k, now = nowKST()) {
-  if (k.expire_date && now.date > k.expire_date) return 'expired';
-  if (k.start_date && now.date < k.start_date) return 'scheduled';
+// v2.8.23 표시 방식 k.when: 없음(기간·항상: start_date~expire_date) | 'week'(w_from~w_to 요일) | 'month'(m_from~m_to 일, 31은 말일) | 'rep'(rep_sid: 주기 관리 항목)
+//   'rep'은 그 할 일이 오늘 목록에 올라와 있는 동안만 흐르고, 완료하면 다음 차례까지 멈춘다. 'date'가 아니면 기간 값은 보지 않는다
+export const tickerWhen = k => (['week', 'month', 'rep'].includes(k.when) ? k.when : 'date');
+const between = (x, a, b) => (a <= b ? x >= a && x <= b : x >= a || x <= b); // 끝이 앞서면 주말·월말을 넘긴다
+export const repBySid = (doc, sid) => (sid ? repChecks(doc).find(c => c.rep.sid === sid) || null : null);
+// 'scheduled'(시작일 전) | 'expired'(종료일 지남) | 'off' | 'outside'(매일 시간대 밖) | 'waiting'(차례 전) | 'unlinked'(연결한 항목이 없음) | 'on'
+export function tickerState(k, now = nowKST(), doc = null) {
+  const when = tickerWhen(k);
+  if (when === 'date') {
+    if (k.expire_date && now.date > k.expire_date) return 'expired';
+    if (k.start_date && now.date < k.start_date) return 'scheduled';
+  }
+  if (when === 'rep') {
+    const c = doc && repBySid(doc, k.rep_sid);
+    if (!c) return 'unlinked';
+    if (!k.enabled) return 'off';
+    if (!isActiveCheck(c)) return 'waiting';
+  }
+  if (when === 'week' && k.enabled && !between((weekdayOf(now.date) + 6) % 7, (k.w_from + 6) % 7, (k.w_to + 6) % 7)) return 'waiting';
+  if (when === 'month' && k.enabled) {
+    const [y, m, d] = now.date.split('-').map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    if (!between(d, Math.min(k.m_from, last), k.m_to < k.m_from ? k.m_to : Math.min(k.m_to, last))) return 'waiting';
+  }
   if (!k.enabled) return 'off';
   if (!inDailyWindow(now.time, k.daily_from, k.daily_to)) return 'outside';
   return 'on';
@@ -514,6 +542,8 @@ export function normalizeLogs(ld) {
 //   win: { from, to } "기간 안에" 할 일. win_today가 true면 "오늘 하기"로 오늘 목록에 내려온 상태
 //   rep: { sid(묶음 ID), seq, due(이번 예정일), mode: 'after'(완료일부터 n일) | 'week'(days: 요일들) | 'month'(day: 1~31, 짧은 달은 말일) }
 //     v2.8.21: mode 'none'(기록만: 날짜 없이 며칠째인지만 센다, day·due는 null), count(횟수 세기), from(첫 기록 전에 마지막으로 한 날)
+//     v2.8.23: to(기간 안에 한 번) — 'week'는 끝 요일(days는 시작 요일 하나), 'month'는 끝 날짜. 시작일(due)에 올라와 repEnd까지 한 번만 하면 된다.
+//       시작일이 등록한 공휴일이면 직전 근무일에 미리 올린다(repRise)
 //     반복마다 끝나지 않은 항목은 항상 하나. 완료하면 다음 항목을 만들어 Keep에 넣고 rep_next에 그 ID를 남긴다(완료 취소용)
 //   uses: 이번 주기의 사용 횟수 (rep.count일 때). 완료하면 그 기록에 남고 다음 항목은 0부터
 // 못 끝낸 항목은 다음 날 그대로 남고(day는 그대로라 +N일로 보인다), Keep 날짜가 된 항목은 오늘 목록 맨 아래로 돌아온다
@@ -546,7 +576,7 @@ export function createCheck(doc, { title, task_id = null, space = 'work' }) {
 }
 // Keep 날짜가 된 항목을 오늘 목록 맨 아래로 돌려놓는다. 바뀐 개수를 돌려준다
 export function rollChecks(doc, today = workToday()) {
-  const due = liveChecks(doc).filter(c => !c.done_at && c.keep && c.day && c.day <= today).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : byOrder(a, b)));
+  const due = liveChecks(doc).filter(c => !c.done_at && c.keep && c.day && (c.day <= today || repRise(doc, c) <= today)).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : byOrder(a, b)));
   let o = nextOrder(doc);
   const ts = nowIso();
   for (const c of due) Object.assign(c, { keep: false, day: c.day, order: o++, updated_at: ts });
@@ -572,15 +602,37 @@ export function repFirst(rule, from) {
   }
   return from;
 }
+// ---------- 기간 안에 한 번 (v2.8.23) ----------
+export const isSpan = r => !!r && Number.isInteger(r.to) && (r.mode === 'week' || r.mode === 'month');
+export function spanEnd(r, start) {
+  if (r.mode === 'week') return addDays(start, (r.to - weekdayOf(start) + 7) % 7);
+  const [y, m, d] = start.split('-').map(Number);
+  const end = monthDay(y, m - 1, r.to);
+  return end >= start && r.to >= r.day ? end : r.to >= r.day ? start : monthDay(y, m, r.to);
+}
+export const repEnd = c => (isSpan(c.rep) && c.rep.due ? spanEnd(c.rep, c.rep.due) : null);
+// base가 들어 있거나 그 뒤에 오는 첫 기간의 시작일 (from 이후에서 찾는다)
+export function spanFirst(r, base, from = addDays(base, -45)) {
+  let d = repFirst(r, from);
+  while (spanEnd(r, d) < base) d = repFirst(r, addDays(d, 1));
+  return d;
+}
+// 오늘 할 일로 올라오는 날: 시작일이 공휴일이면 직전 근무일. 날짜를 직접 미룬 항목은 그 날짜 그대로
+export function repRise(doc, c) {
+  if (!isSpan(c.rep) || c.day !== c.rep.due || !holidayOf(doc, c.day)) return c.day;
+  let d = c.day;
+  for (let i = 0; i < 14 && restKind(doc, d); i++) d = addDays(d, -1);
+  return d;
+}
 // base(완료일 또는 건너뛴 날) 다음 날짜. 정해진 날은 이번 예정일보다도 뒤여야 한다 (미리 끝냈을 때 같은 날이 또 나오지 않게)
-export const repNext = (rep, base) => (rep.mode === 'none' ? null : rep.mode === 'after' ? addDays(base, rep.n) : repFirst(rep, addDays(base > rep.due ? base : rep.due, 1)));
+export const repNext = (rep, base) => (rep.mode === 'none' ? null : isSpan(rep) ? spanFirst(rep, base, addDays(rep.due, 1)) : rep.mode === 'after' ? addDays(base, rep.n) : repFirst(rep, addDays(base > rep.due ? base : rep.due, 1)));
 // 날짜를 정한다: 오늘까지면 오늘 목록, 뒤면 Keep
 export function placeCheck(doc, c, day) {
   if (!day || day > workToday()) keepCheck(c, day);
   else if (c.keep || isWinCheck(c)) unkeepCheck(doc, c);
 }
 export function setRep(doc, c, rule, day) {
-  const moved = !c.rep || day !== c.day;
+  const moved = !c.rep || day !== (isSpan(rule) && isSpan(c.rep) ? c.rep.due : c.day);
   c.rep = { ...rule, sid: c.rep?.sid || c.id, seq: c.rep?.seq || 1, due: moved ? day : c.rep.due };
   if (moved) placeCheck(doc, c, day);
   delete c.win; delete c.win_today;

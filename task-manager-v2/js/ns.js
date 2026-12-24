@@ -153,6 +153,13 @@ function placeSched(t, s, day) {
   }
   return c;
 }
+// v2.8.23 챙길 Task에서 "오늘 할 일로": 지정한 Next step이 있으면 그 줄을, 없으면 Task 제목으로 넣는다. 넣은 글을 돌려준다
+export function stepToToday(t) {
+  const ns = nsOf(t), s = ns && stepById(t, ns.id);
+  if (s) placeSched(t, s, S.workToday()); else S.createCheck(st.doc, { title: t.title, task_id: t.id });
+  persist();
+  return s ? s.text : t.title;
+}
 function removeSched(t, s) {
   const c = schedOf(t, s);
   if (c) { c.deleted_at = c.updated_at = new Date().toISOString(); persist(); }

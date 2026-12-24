@@ -11,6 +11,7 @@ import { applyLgNs, lgNsMsg } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import { openHome } from './today.js';
 import { markFiled, lgSlipIds, initSlips } from './slips.js';
+import { initGlance } from './glance.js';
 import { pullEditor as pullDocEditor, onDocsMerged } from './docs.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, holidaysHtml, TK_STATE } from './dialogs.js';
 
@@ -69,12 +70,13 @@ const tickerById = id => doc().ticker.find(k => k.id === id && !k.deleted_at);
 function updateTickerRow(k) {
   const row = dlg.querySelector(`[data-row="${k.id}"]`);
   if (!row) return;
-  const [lbl, cls] = TK_STATE[S.tickerState(k)];
+  const [lbl, cls] = TK_STATE[S.tickerState(k, S.nowKST(), doc())];
   const s = row.querySelector('.tkst');
   s.textContent = lbl; s.className = `tkst ${cls}`;
   row.classList.toggle('off', !k.enabled);
   row.querySelector('[data-act="tk-toggle"]').setAttribute('aria-checked', String(k.enabled));
-  row.querySelector('[data-act="tk-clear"][data-v="date"]').hidden = !(k.start_date || k.expire_date);
+  const cd = row.querySelector('[data-act="tk-clear"][data-v="date"]');
+  if (cd) cd.hidden = !(k.start_date || k.expire_date);
   row.querySelector('[data-act="tk-clear"][data-v="daily"]').hidden = !(k.daily_from || k.daily_to);
 }
 
@@ -182,6 +184,7 @@ document.addEventListener('click', async e => {
 
     // 페이지: 대시보드 · 라벨 보기 · 주제 보기
     case 'page-today': goPage({ kind: 'today', id: null }); break;
+    case 'glance-go': st.ui.filter = 'all'; goPage({ kind: 'list', id: null }); break;
     case 'page-slips': goPage({ kind: 'slips', id: null }); break;
     case 'page-dash': goPage({ kind: 'dash', id: null }); break;
     case 'label-view': e.stopPropagation(); goPage({ kind: 'label', id }); break;
@@ -518,6 +521,15 @@ dlg.addEventListener('change', e => {
       k[d.kf] = v || null;
       if (k.start_date && k.expire_date && k.start_date > k.expire_date) toast('시작일이 종료일보다 늦어 이 문장은 표시되지 않습니다');
     }
+    else if (d.kf === 'when') { // v2.8.23 표시 방식: 처음 고르면 무난한 값을 넣어 둔다
+      if (v === 'date') delete k.when; else k.when = v;
+      if (v === 'week' && !Number.isInteger(k.w_from)) { k.w_from = 4; k.w_to = 5; }
+      if (v === 'month' && !Number.isInteger(k.m_from)) { k.m_from = 1; k.m_to = 5; }
+      k.updated_at = now(); persist(); renderTicker(); refreshTickerDlg(`[data-kid="${k.id}"][data-kf="when"]`);
+      return;
+    }
+    else if (['w_from', 'w_to', 'm_from', 'm_to'].includes(d.kf)) k[d.kf] = +v;
+    else if (d.kf === 'rep_sid') k.rep_sid = v || null;
     else return;
     k.updated_at = now(); persist(); renderTicker(); updateTickerRow(k);
   }
@@ -824,6 +836,7 @@ new ResizeObserver(es => {
   Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, getDocs: () => { pullDocEditor(); return st.docs; }, apply: applyMerged, onStatus: renderSyncLabel });
   if (purgedPlans) persistLogs();
   initSlips();
+  initGlance();
   renderSyncLabel();
   navigator.storage?.persist?.().then(v => { settingsHtml.persisted = v; }).catch(() => {});
   setInterval(() => { renderList(); renderSide(); renderTicker(); }, 60000);

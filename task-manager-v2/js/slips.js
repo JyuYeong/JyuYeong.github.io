@@ -6,6 +6,7 @@ import { st, taskById, persist, persistSlips, detailMode } from './state.js';
 import { $, esc, ic, stIcon, toast, openDlg, dlg, dlgIs, setDlgBody, openMenu, copyText } from './util.js';
 import { findTasks, findScopes, dayLabel, openComposer } from './logs.js';
 import { renderList, renderSide, renderPanel } from './render.js';
+import { glanceChipHtml } from './glance.js';
 import * as Ed from './sliped.js';
 import * as Blind from './blind.js';
 import { V, onVaultChange } from './vault.js';
@@ -124,7 +125,7 @@ function toolsHtml(mode) {
   if (mode !== 'day') return `<div class="sltools">${sw}<span class="sp"></span>${selBtn}</div>`;
   return `<div class="sltools"><div class="seg xs slview" role="group" aria-label="보기">
     <button type="button" data-act="sl-view" data-v="time" aria-pressed="${pref.view === 'time'}">시간순</button><button type="button" data-act="sl-view" data-v="group" aria-pressed="${pref.view === 'group'}">묶음별</button></div>
-    ${sw}<span class="sp"></span>${selBtn}</div>`;
+    ${sw}<span class="sp"></span>${ui.selecting ? '' : glanceChipHtml()}${selBtn}</div>`;
 }
 function selBarHtml() {
   if (!ui.selecting) return '';

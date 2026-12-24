@@ -7,6 +7,7 @@ import { plainMd } from './md.js';
 import { renderPage, labelHeadHtml } from './views.js';
 import { msCardHtml, msPanelHtml } from './ms.js';
 import { nsChipHtml, nsPanelHtml, openSteps, hasNs, hasWait, nsResetEdit } from './ns.js';
+import { renderGlance } from './glance.js';
 import { remainingCount } from './today.js';
 import { unfiledCount, slipsPanelHtml } from './slips.js';
 import { docSecHtml, docBadge, docSearchText, beforePanelRender, afterPanelRender } from './docs.js';
@@ -318,6 +319,7 @@ export function renderList() {
   }
   if (items.length) html = activeSectionHtml(items, now) + html;
   const fc = filterActiveCount();
+  renderGlance();
   $('#fcnt').hidden = !fc; $('#fcnt').textContent = fc;
   $('#sortLbl').textContent = `${SORT_LABEL[q.sort]} ${q.dir === 'asc' ? '↑' : '↓'}${q.group !== 'none' ? ' · ' + GROUP_LABEL[q.group] + '별' : ''}`;
   const hidden = q.hideDone && !q.statuses.length ? liveTasks().filter(inSideFilter).filter(S.isFin).length : 0;
@@ -352,6 +354,10 @@ export function fitMemos() {
 
 // ---------- 사이드바·칩 ----------
 export function renderSide() {
+  renderSideBody();
+  renderTicker(); // v2.8.23: 주기 관리 할 일에 연결한 문장은 완료·미루기에 따라 바로 바뀐다 (바뀐 게 없으면 다시 그리지 않음)
+}
+function renderSideBody() {
   const active = liveTasks().filter(t => !S.isFin(t));
   const count = f => active.filter(t => (f === 'all' ? true : f === 'none' ? !S.taskLabels(doc(), t).length : t.label_ids.includes(f))).length;
   const items = [{ v: 'all', name: '전체', icon: ic('list') }];
@@ -532,7 +538,7 @@ export function renderTicker(force = false) {
   if (!el || !st.doc) return;
   const set = S.tickerSettings(st.doc);
   const now = S.nowKST();
-  const items = st.doc.ticker.filter(k => !k.deleted_at && S.tickerState(k, now) === 'on').sort(byCreated);
+  const items = st.doc.ticker.filter(k => !k.deleted_at && S.tickerState(k, now, st.doc) === 'on').sort(byCreated);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const key = JSON.stringify([set.color, set.position, items.map(k => [k.id, k.text, S.tickerLevel(k)]), innerWidth, reduce]);
   if (!force && key === tkKey) return;

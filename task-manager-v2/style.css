@@ -1584,3 +1584,45 @@ button.nswt:hover{border-color:var(--line)}
 .lgslp input{flex:none}
 .lgslp .t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lgslp small{flex:none;color:var(--muted);font-size:12px}
+
+/* ---------- v2.8.23 챙길 Task · 필터 행 아이콘 · 티커 표시 방식 ---------- */
+.bar .sortlbl{flex:none}
+.bar .fold{margin-left:auto}
+.bar .sw{margin-left:0;gap:6px}
+.bar .sw .ic{width:18px;height:18px;color:var(--muted)}
+.bar .sw[aria-checked="true"] .ic{color:var(--ink2)}
+.bar #btnFilter{padding:0 11px}
+.glance{flex:0 1 auto;min-width:0;max-width:620px;height:40px;display:flex;align-items:center;gap:8px;padding:0 10px;border:0;border-radius:10px;background:var(--soft);color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;overflow:hidden;touch-action:manipulation;-webkit-touch-callout:none;user-select:none}
+.glance:hover{background:var(--hover)}
+.gli{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px}
+.glt{flex:none;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.glt.late{background:var(--u-urgent-bg);color:var(--u-urgent)}
+.glt.warn{color:var(--st-review);background:color-mix(in srgb,var(--st-review) 14%,transparent)}
+.glt.idle{background:var(--tk-caution-bg);color:var(--tk-caution)}
+.glt.soon{background:var(--u-high-bg);color:var(--u-high)}
+.gls,.glc{flex:none;font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.gln{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.gli.turn{animation:glin .25s ease-out}
+@keyframes glin{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.gli.turn{animation:none}}
+.glchip{flex:none;height:32px;padding:0 10px;border:0;border-radius:8px;background:var(--tk-caution-bg);color:var(--tk-caution);font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer}
+@media (max-width:699px){
+  .bar .sortlbl,.gls,.glc{display:none}
+  .bar{gap:6px}
+  .bar .fold{width:36px}
+  .bar .sw i{width:34px;height:19px}
+  .bar .sw i:after{width:15px;height:15px}
+  .bar .sw[aria-checked="true"] i:after{left:17px}
+  .glance{flex:1 1 0;padding:0 8px}
+  .gli{gap:6px}
+  .sltools{gap:6px}
+  .sltools .slview button{padding:0 10px}
+  .sltools .sw.sm{gap:6px}
+  .sltools .sp{min-width:0}
+  .glchip{padding:0 7px;font-size:12px}
+}
+.tkrow .r2 select.in{height:36px;font-size:14px;padding:0 6px;width:auto;max-width:100%}
+.tkrow .r2 .tkrep{flex:1 1 180px;min-width:0}
+.tkrow .r2 .tkrep select.in{width:100%}
+.tdsp{margin:2px 0}
+.tdrn select.in{width:auto}
