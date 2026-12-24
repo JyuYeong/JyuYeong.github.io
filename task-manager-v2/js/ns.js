@@ -5,6 +5,8 @@
 // 작업 이력과는 연동하지 않는다
 // v2.8.14: 줄마다 "오늘 할 일로…"에서 날짜를 정한다(오늘·내일·모레·날짜 지정). 오늘 할 일 항목에 step_id를 남겨
 //   줄 옆에 날짜를 보이고, 오늘 할 일에서 그 항목을 완료하면 이 줄도 완료(완료 취소면 되돌림)
+// v2.8.22: 회신 대기 — 줄에 wait: { since }를 붙인다. "다시 확인할 날"은 따로 두지 않고 그 줄의 오늘 할 일 날짜를 그대로 쓴다
+//   (그날 오늘 할 일에 올라오고, 완료하면 이 줄도 완료 = 답을 받음. 답이 없으면 "더 기다리기"로 날짜만 미룬다)
 import * as S from './store.js';
 import { st, selTask, taskById, persist } from './state.js';
 import { $, esc, ic, toast, openMenu, openDlg, dlg } from './util.js';
@@ -93,7 +95,7 @@ export function schedOf(t, s) {
 }
 const WD = '일월화수목금토';
 // 오늘 · 내일 · 모레 · 12/19(금)
-export function relDay(d, today = S.todayKST()) {
+export function relDay(d, today = S.workToday()) {
   const n = S.dayDiff(today, d);
   if (n === 0) return '오늘';
   if (n === 1) return '내일';
@@ -101,17 +103,17 @@ export function relDay(d, today = S.todayKST()) {
   return `${md(d)}(${WD[S.weekdayOf(d)]})`;
 }
 // 오늘 할 일 항목의 날짜: Keep이면 다시 꺼낼 날, 아니면 오늘 목록에 있음
-const schedDay = c => (c.keep ? c.day : S.todayKST());
+const schedDay = c => (c.keep ? c.day : S.workToday());
 function schedChip(t, s) {
   const c = schedOf(t, s);
   if (!c) return '';
   if (c.keep && !c.day) return '<span class="nsd" title="오늘 할 일 Keep(날짜 없음)">Keep</span>';
   if (S.isWinCheck(c)) return `<span class="nsd" title="기간 안에 ${md(c.win.from)}~${md(c.win.to)}">~${md(c.win.to)}</span>`;
-  const d = schedDay(c), today = S.todayKST();
+  const d = schedDay(c), today = S.workToday();
   return `<span class="nsd${d === today ? ' now' : ''}" title="오늘 할 일 ${md(d)}">${relDay(d, today)}</span>`;
 }
 function schedDialog(t, s) {
-  const today = S.todayKST(), c = schedOf(t, s), cur = c && !S.isWinCheck(c) ? (c.keep ? c.day : today) : null;
+  const today = S.workToday(), c = schedOf(t, s), cur = c && !S.isWinCheck(c) ? (c.keep ? c.day : today) : null;
   const quick = [0, 1, 2].map(n => {
     const d = S.addDays(today, n);
     return `<button type="button" class="btn nsdq${cur === d ? ' cur' : ''}" data-act="nsd-pick" data-d="${d}"><b>${['오늘', '내일', '모레'][n]}</b><small>${md(d)}(${WD[S.weekdayOf(d)]})</small></button>`;
@@ -126,8 +128,18 @@ function schedDialog(t, s) {
   dlg.querySelector('.nsdq.cur, .nsdq')?.focus();
 }
 function applySched(t, s, day) {
-  const today = S.todayKST();
+  const today = S.workToday();
   if (!day || day < today) { toast('오늘 이후 날짜를 고르세요'); return; }
+  if (!placeSched(t, s, day)) return;
+  persist(); dlg.close(); renderSide();
+  if (st.ui.page.kind === 'today') renderList();
+  if (selTask() === t) refreshSec();
+  if (day === today) toast('오늘 할 일에 넣었습니다', { act: 'page-today', label: '오늘 할 일 보기' });
+  else toast(`${relDay(day, today)} 할 일로 정했습니다`);
+}
+// 날짜에 맞춰 오늘 할 일 항목을 만들거나 옮긴다
+function placeSched(t, s, day) {
+  const today = S.workToday();
   let c = schedOf(t, s);
   if (c) {
     S.placeCheck(st.doc, c, day);
@@ -135,15 +147,11 @@ function applySched(t, s, day) {
     if (c.title !== s.text) { c.title = s.text; c.updated_at = new Date().toISOString(); }
   } else {
     c = S.createCheck(st.doc, { title: s.text, task_id: t.id });
-    if (!c) return;
+    if (!c) return null;
     c.step_id = s.id;
     if (day > today) S.keepCheck(c, day);
   }
-  persist(); dlg.close(); renderSide();
-  if (st.ui.page.kind === 'today') renderList();
-  if (selTask() === t) refreshSec();
-  if (day === today) toast('오늘 할 일에 넣었습니다', { act: 'page-today', label: '오늘 할 일 보기' });
-  else toast(`${relDay(day, today)} 할 일로 정했습니다`);
+  return c;
 }
 function removeSched(t, s) {
   const c = schedOf(t, s);
@@ -169,6 +177,79 @@ dlg.addEventListener('submit', e => {
   if (!s) { dlg.close(); return; }
   applySched(t, s, String(new FormData(f).get('day') || ''));
 });
+// ---------- 회신 대기 (v2.8.22) ----------
+export const isWaiting = s => !!(s && s.wait && s.wait.since && !s.done_at);
+export const hasWait = t => stepsOf(t).some(isWaiting);
+const waitDays = s => Math.max(1, S.dayDiff(s.wait.since, S.workToday()) + 1); // 기다리기 시작한 날이 1일째
+// 다시 확인할 날이 됐는지 (오늘 할 일 목록에 올라와 있으면)
+const waitDue = c => !!c && !S.isWinCheck(c) && (!c.keep || (!!c.day && c.day <= S.workToday()));
+// n일 뒤. 주말·공휴일이면 그다음 근무일
+function workdayAfter(n) {
+  let d = S.addDays(S.workToday(), n);
+  for (let i = 0; i < 14 && S.restKind(st.doc, d); i++) d = S.addDays(d, 1);
+  return d;
+}
+const WAIT_QUICK = [[1, '다음 근무일'], [3, '3일 뒤'], [7, '1주 뒤']];
+function waitChip(t, s) {
+  const c = schedOf(t, s), due = waitDue(c), day = c && c.keep ? c.day : null;
+  return `<button type="button" class="nswt${due ? ' due' : ''}" data-act="ns-wait" data-sid="${s.id}" title="${md(s.wait.since)}부터 회신 대기 · 눌러서 바꾸기">${ic('wait')}대기 ${waitDays(s)}일째${due ? ' · 확인할 때' : day ? ` · ${relDay(day)} 확인` : ''}</button>`;
+}
+// 오늘 할 일 항목이 회신 대기 중인 줄에서 온 것이면 { t, s }
+export function waitStepOf(c) {
+  if (!c || !c.step_id || !c.task_id || c.done_at) return null;
+  const t = taskById(c.task_id), s = t && !S.isFin(t) && stepById(t, c.step_id);
+  return isWaiting(s) ? { t, s } : null;
+}
+export function checkWaitHtml(c) {
+  const w = waitStepOf(c);
+  return w ? `<span class="nswt${waitDue(c) ? ' due' : ''}" title="${md(w.s.wait.since)}부터 회신 대기">${ic('wait')}대기 ${waitDays(w.s)}일째</span>` : '';
+}
+export function waitDialog(t, s) {
+  const today = S.workToday(), c = schedOf(t, s), on = isWaiting(s), cur = c && c.keep ? c.day : null;
+  openDlg('nswait', on ? '회신 대기 바꾸기' : '회신 대기로', `<form id="nsWaitForm" data-tid="${t.id}" data-sid="${s.id}" class="dlg-b" style="padding:0" autocomplete="off">
+    <p class="hint">“${esc(s.text)}”</p>
+    <label class="tdrd">언제부터 기다렸나요<input class="in" type="date" name="since" max="${today}" value="${on ? s.wait.since : today}" required></label>
+    <span class="fl">다시 확인할 날</span>
+    <div class="nsdqs">${WAIT_QUICK.map(([n, name]) => { const d = workdayAfter(n); return `<button type="button" class="btn nsdq${cur === d ? ' cur' : ''}" data-act="nsw-pick" data-d="${d}"><b>${name}</b><small>${md(d)}(${WD[S.weekdayOf(d)]})</small></button>`; }).join('')}</div>
+    <div class="nsdin"><input class="in" type="date" name="day" min="${S.addDays(today, 1)}" value="${cur && cur > today ? cur : workdayAfter(3)}" aria-label="다시 확인할 날 지정" required>
+    <button class="btn primary" type="submit">이 날짜로</button></div>
+    <p class="hint">그날 오늘 할 일에 올라옵니다. 빠른 날짜는 주말·공휴일이면 다음 근무일로 잡습니다.</p>
+    <div class="nswb"><button type="button" class="btn" data-act="nsw-none">날짜 없이 대기만</button>${on ? '<button type="button" class="btn" data-act="nsw-off">대기 풀기</button>' : ''}</div></form>`);
+  dlg.querySelector('.nsdq.cur, .nsdq')?.focus();
+}
+// day: 다시 확인할 날 | null(날짜 없이)
+function setWait(t, s, since, day) {
+  const today = S.workToday();
+  s.wait = { since: since && since <= today ? since : today };
+  if (day) placeSched(t, s, day);
+  else { const c = schedOf(t, s); if (c) c.deleted_at = c.updated_at = new Date().toISOString(); }
+}
+function afterWait(t, msg) {
+  touch(t); dlg.close(); renderSide();
+  if (st.ui.page.kind === 'today') renderList();
+  if (selTask() === t) refreshSec();
+  toast(msg);
+}
+const waitForm = () => { const f = $('#nsWaitForm'), t = f && taskById(f.dataset.tid); return { f, t, s: t && stepById(t, f.dataset.sid) }; };
+dlg.addEventListener('click', e => {
+  const el = e.target.closest('[data-act^="nsw-"]');
+  if (!el) return;
+  const { f, t, s } = waitForm();
+  if (!s) { dlg.close(); return; }
+  if (el.dataset.act === 'nsw-off') { delete s.wait; afterWait(t, '회신 대기를 풀었습니다'); return; }
+  const day = el.dataset.act === 'nsw-pick' ? el.dataset.d : null;
+  setWait(t, s, f.since.value, day);
+  afterWait(t, day ? `회신 대기 · ${relDay(day)} 다시 확인` : '회신 대기로 표시했습니다');
+});
+dlg.addEventListener('submit', e => {
+  if (e.target.id !== 'nsWaitForm') return;
+  e.preventDefault();
+  const { f, t, s } = waitForm(), day = f.day.value;
+  if (!s) { dlg.close(); return; }
+  if (!day || day <= S.workToday()) { toast('내일 이후 날짜를 고르세요'); return; }
+  setWait(t, s, f.since.value, day);
+  afterWait(t, `회신 대기 · ${relDay(day)} 다시 확인`);
+});
 // 오늘 할 일에서 완료·완료 취소할 때 today.js가 부른다. 바뀐 Task를 돌려준다(없으면 null)
 export function syncStepFromCheck(c, done) {
   if (!c || !c.step_id || !c.task_id) return null;
@@ -180,11 +261,11 @@ export function syncStepFromCheck(c, done) {
   return t;
 }
 
-const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.todayKST().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
+const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.workToday().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
 function ageText(ns) {
-  const d = ns.set_at ? S.kstDateOf(ns.set_at) : '';
+  const d = ns.set_at ? S.dueDay(ns.set_at) : '';
   if (!d) return '';
-  const n = S.dayDiff(d, S.todayKST());
+  const n = S.dayDiff(d, S.workToday());
   return n <= 0 ? '오늘 지정' : `${md(d)} · ${n}일 전`;
 }
 
@@ -192,9 +273,17 @@ function ageText(ns) {
 export function nsChipHtml(t) {
   if (S.isFin(t)) return '';
   const ns = nsOf(t), n = openSteps(t).length;
+  const ps = ns && stepById(t, ns.id), waits = openSteps(t).filter(isWaiting);
+  const wtxt = s => `${waitDue(schedOf(t, s)) ? '확인할 때 · ' : '대기 '}${waitDays(s)}일째`;
+  const wcls = s => (waitDue(schedOf(t, s)) ? ' due' : '');
+  // 지정한 줄이 대기 중이면 그 칩을 대기 색으로. 다른 줄이 대기 중이면 가장 오래 기다린 것을 따로
+  if (isWaiting(ps)) return `<span class="nsc wt${wcls(ps)}" title="회신 대기: ${esc(ps.text)}">${ic('wait')}<span class="nst">${esc(ps.text)}</span><b>${wtxt(ps)}</b></span><span class="nscn" title="Next step 남은 ${n}개"><i aria-hidden="true"></i>${n}</span>`;
+  const w = waits.sort((a, b) => (a.wait.since < b.wait.since ? -1 : 1))[0];
+  const wchip = !w ? '' : ns ? `<span class="nswt${wcls(w)}" title="회신 대기: ${esc(waits.map(x => x.text).join(', '))}">${ic('wait')}${wtxt(w)}</span>`
+    : `<span class="nsc wt${wcls(w)}" title="회신 대기: ${esc(w.text)}">${ic('wait')}<span class="nst">${esc(w.text)}</span><b>${wtxt(w)}</b></span>`;
   const chip = ns ? `<span class="nsc" title="Next step: ${esc(ns.text)}">${ic('play')}<span class="nst">${esc(ns.text)}</span></span>` : '';
   const cnt = n ? `<span class="nscn" title="Next step 남은 ${n}개"><i aria-hidden="true"></i>${n}</span>` : '';
-  return chip + cnt;
+  return chip + wchip + cnt;
 }
 
 // ---------- 상세 ----------
@@ -205,7 +294,7 @@ function openRow(t, s) {
   const p = isPin(t, s);
   const body = editFor === t.id && editId === s.id
     ? `<input class="in xs" id="nsEd" maxlength="${NS_MAX}" value="${esc(s.text)}" aria-label="고칠 내용" enterkeyhint="done">`
-    : `<button type="button" class="nsv" data-act="ns-ed" data-sid="${s.id}" title="눌러서 고치기">${p ? ic('play', '', 'nspin') : ''}${esc(s.text)}</button>${p ? `<span class="nsage">${ageText(t.next_step)}</span>` : ''}${schedChip(t, s)}`;
+    : `<button type="button" class="nsv" data-act="ns-ed" data-sid="${s.id}" title="눌러서 고치기">${p ? ic('play', '', 'nspin') : ''}${esc(s.text)}</button>${p ? `<span class="nsage">${ageText(t.next_step)}</span>` : ''}${isWaiting(s) ? waitChip(t, s) : schedChip(t, s)}`;
   return `<li class="nsi${p ? ' pin' : ''}" data-sid="${s.id}">
     <span class="tdgrip" data-grip title="끌어서 순서 변경 (Alt+↑/↓)">${ic('grip')}</span>
     <button type="button" class="tdck" data-act="ns-ck" data-sid="${s.id}" aria-label="“${esc(s.text)}” 완료"></button>
@@ -249,6 +338,7 @@ function rowMenu(anchor, t, s) {
     p ? { label: '지정 해제', icon: ic('x'), onPick: () => { unpin(t); save(t); toast('Next step 지정을 풀었습니다'); } }
       : { label: 'Next step으로 지정', icon: ic('play'), onPick: () => { pin(t, s); save(t); toast('Next step으로 지정했습니다'); } },
     { label: schedOf(t, s) ? '오늘 할 일 날짜 바꾸기…' : '오늘 할 일로…', icon: ic('today'), onPick: () => schedDialog(t, s) },
+    { label: isWaiting(s) ? '회신 대기 바꾸기…' : '회신 대기로…', icon: ic('wait'), onPick: () => waitDialog(t, s) },
     { label: '맨 위로', icon: ic('top'), disabled: first, onPick: () => { const ids = openSteps(t).map(x => x.id); ids.splice(ids.indexOf(s.id), 1); ids.unshift(s.id); reorder(t, ids); save(t); } },
     { label: '삭제', icon: ic('trash'), onPick: () => { remove(t, s); save(t); } },
   ]);
@@ -265,6 +355,7 @@ document.addEventListener('click', e => {
     case 'ns-ck': if (s) { const p = isPin(t, s); check(t, s); save(t); toast(p ? '완료 · Next step 지정이 풀렸습니다' : '완료했습니다'); } break;
     case 'ns-unck': if (s) { uncheck(t, s); save(t); } break;
     case 'ns-del': if (s) { remove(t, s); save(t); } break;
+    case 'ns-wait': if (s) waitDialog(t, s); break;
     case 'ns-menu': if (s) rowMenu(el, t, s); break;
     case 'ns-fold': doneOpen = !doneOpen; refreshSec('[data-act="ns-fold"]'); break;
   }
@@ -371,10 +462,12 @@ export function refreshLgNs(taskIds) {
   if (!t || S.isFin(t)) { row.hidden = true; row.innerHTML = ''; lgFor = null; return; }
   if (lgFor === t.id && row.innerHTML) { row.hidden = false; return; }
   lgFor = t.id;
-  const ns = nsOf(t);
+  const ns = nsOf(t), w = ns && isWaiting(stepById(t, ns.id));
   row.innerHTML = `<label class="fl" for="lgNs">${ic('play')}Next step <small>(선택 · 다시 열면 바로 이어서 할 일)</small></label>
     <div class="lgnsin"><input class="in xs" id="lgNs" maxlength="${NS_MAX}" value="${esc(ns ? ns.text : '')}" placeholder="예: 센서 파일 테스트" data-tid="${t.id}" enterkeyhint="done">
-    ${ns ? '<label class="nsoff"><input type="checkbox" id="lgNsOff">완료</label>' : ''}</div>`;
+    ${ns ? '<label class="nsoff"><input type="checkbox" id="lgNsOff">완료</label>' : ''}</div>
+    <div class="lgwt"><label class="nsoff"><input type="checkbox" id="lgNsWait"${w ? ' checked' : ''}>${ic('wait')}회신 대기</label>
+    <select class="in xs" id="lgNsDay" aria-label="다시 확인할 날" hidden>${WAIT_QUICK.map(([n, name]) => { const d = workdayAfter(n); return `<option value="${d}"${n === 3 ? ' selected' : ''}>${name} ${md(d)}(${WD[S.weekdayOf(d)]}) 확인</option>`; }).join('')}<option value="">날짜 없이</option></select></div>`;
   row.hidden = false;
 }
 export const resetLgNs = () => { lgFor = null; };
@@ -388,19 +481,33 @@ export function applyLgNs() {
   if (!t) return null;
   const ns = nsOf(t), s = ns ? stepById(t, ns.id) : null, v = clean(inp.value);
   if (s && $('#lgNsOff')?.checked) { check(t, s); lgMsg = 'Next step 완료'; return t; }
-  if (s) {
-    if (!v) { unpin(t); lgMsg = 'Next step 지정 해제'; return t; }
-    if (rename(t, s, v)) { lgMsg = 'Next step 고침'; return t; }
-    return null;
-  }
+  if (s && !v) { unpin(t); lgMsg = 'Next step 지정 해제'; return t; }
   if (!v) return null;
-  addSteps(t, [v]);
-  const a = openSteps(t);
-  pin(t, a[a.length - 1]);
-  lgMsg = 'Next step 지정';
-  return t;
+  let x = s;
+  if (s) { if (rename(t, s, v)) lgMsg = 'Next step 고침'; }
+  else {
+    addSteps(t, [v]);
+    const a = openSteps(t);
+    x = a[a.length - 1];
+    pin(t, x);
+    lgMsg = 'Next step 지정';
+  }
+  // 회신 대기: 새로 켜면 이 이력의 날짜부터 기다린 것으로 본다. 이미 대기 중이면 그대로, 끄면 푼다
+  const w = !!$('#lgNsWait')?.checked;
+  if (w && !isWaiting(x)) {
+    const day = $('#lgNsDay').value || null;
+    if (day) setWait(t, x, $('#lgDate')?.value, day);
+    else x.wait = { since: $('#lgDate')?.value || S.workToday() };
+    renderSide();
+    lgMsg = `회신 대기${day ? ` · ${relDay(day)} 다시 확인` : ''}`;
+  } else if (!w && isWaiting(x)) { delete x.wait; lgMsg = '회신 대기 풂'; }
+  return lgMsg ? t : null;
 }
 document.addEventListener('change', e => {
+  if (e.target.id === 'lgNsWait') { // 새로 켤 때만 다시 확인할 날을 고른다 (이미 대기 중이면 날짜가 정해져 있다)
+    const t = taskById($('#lgNs')?.dataset.tid), ns = t && nsOf(t);
+    $('#lgNsDay').hidden = !e.target.checked || !!(ns && isWaiting(stepById(t, ns.id)));
+  }
   if (e.target.id === 'lgNsOff') { const i = $('#lgNs'); if (i) i.disabled = e.target.checked; }
 });
 document.addEventListener('keydown', e => {

@@ -4,6 +4,7 @@ import { st, liveTasks, taskById } from './state.js';
 import { $, esc, ic, stIcon, openDlg, dlg } from './util.js';
 import { renderMd } from './md.js';
 import { lgNsHtml, refreshLgNs, resetLgNs } from './ns.js';
+import { refreshLgSlips } from './slips.js';
 
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const kstTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -168,6 +169,11 @@ export function refreshDateNote() {
   const inp = $('#lgDate'), note = $('#lgDateNote');
   if (!inp || !note) return;
   const d = inp.value;
+  refreshLgSlips(composer, d);
+  // v2.8.22: 07시 전에는 전날이 기본. 달력의 오늘과 한 번에 바꿀 수 있게
+  const dt = $('#lgDayTg'), wd = S.workToday(), cd = S.todayKST();
+  dt.hidden = wd === cd || !!composer.editId || composer.kind === 'plan' || (d !== wd && d !== cd);
+  if (!dt.hidden) { const to = d === wd ? cd : wd; dt.dataset.d = to; dt.textContent = `${d === wd ? '오늘' : '전날'} ${+to.slice(5, 7)}/${+to.slice(8)}로 바꾸기`; dt.title = '07시 전에는 전날을 기본으로 넣습니다'; }
   if (composer.kind === 'plan') { const n = d ? S.dayDiff(S.todayKST(), d) : -1; note.textContent = n >= 0 ? `카드에 “${relPlan(d, S.todayKST())} 예정”으로 보입니다` : ''; return; }
   const late = composer.taskIds.map(taskById).filter(t => t && S.dueOf(t) && d > S.dueOf(t));
   note.textContent = late.length ? `마감 이후 ${composer.kind === 'event' ? '이벤트' : '작업'}입니다 (${late.map(t => `${t.title} +${S.dayDiff(S.dueOf(t), d)}일`).join(', ')})` : '';
@@ -194,23 +200,25 @@ export function openComposer(target, editId = null, opts = {}) {
   composer.preview = false;
   composer.query = '';
   composer.kind = l ? S.logKind(l) : 'work';
+  composer.slipPick = new Map(); // v2.8.22: 함께 정리할 쪽지를 직접 켜고 끈 것 (쪽지 ID → 켬)
   composer.slipIds = l ? [] : [...(opts.slipIds || [])];
   composer.planId = l ? null : opts.planId || null;
   const today = S.todayKST();
   const nSlip = composer.slipIds.length;
-  const date0 = l ? l.work_date : opts.date && opts.date <= today ? opts.date : today;
+  const date0 = l ? l.work_date : opts.date && opts.date <= today ? opts.date : S.workToday();
   const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
   // V8.2: PC 쪽지 화면에서는 오른쪽에 붙여 열어 쪽지를 보면서 쓴다
   const dock = st.ui.page.kind === 'slips' && innerWidth >= 1000;
   openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : plan ? '계획 → 작업으로 기록' : '이력 추가', `<form id="logForm" autocomplete="off">
     <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}"${plan && v !== 'work' ? ' disabled' : ''}>${lb}</button>`).join('')}</div>
-    <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${DATE_LBL[composer.kind]}</label><input class="in xs" type="date" id="lgDate" name="work_date" value="${date0}" required><span class="lgnote" id="lgDateNote"></span></div>
+    <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${DATE_LBL[composer.kind]}</label><input class="in xs" type="date" id="lgDate" name="work_date" value="${date0}" required><button type="button" class="btn xs" id="lgDayTg" data-act="lg-day" hidden></button><span class="lgnote" id="lgDateNote"></span></div>
     <div class="fsec"><span class="fl">연결 대상</span><div class="lktasks" id="lgLinked">${linkedChipsHtml()}</div>
       <input class="in xs" type="search" id="lgSearch" placeholder="라벨·주제·Task 더 연결 (기억나는 단어 아무거나)" aria-label="연결할 라벨·주제·Task 검색"><div class="lgsug" id="lgSug"></div></div>
     ${mdBarHtml()}
     <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, ==하이라이트==, - 글머리)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
     <div class="md mdprev" id="lgPrev" hidden></div>
     ${lgNsHtml()}
+    <div class="fsec lgsl" id="lgSlRow" hidden></div>
     ${l ? `<p class="hint">${esc(stampText(l))}</p>` : ''}
     ${plan ? `<p class="hint">${esc(dayLabel(plan.work_date))} 계획을 작업으로 남깁니다. 내용을 고쳐 저장하면 이 작업 이력만 남고 원래 계획은 지워집니다.</p>` : ''}
     ${nSlip ? `<p class="hint">쪽지 ${nSlip}장을 이어 붙인 초안입니다. 다듬어서 저장하면 쪽지는 “정리됨”으로 표시됩니다. 가린 부분은 [가림]으로 바꿨습니다.</p>` : ''}
@@ -299,7 +307,7 @@ export function setKind(v, { keepDate = false } = {}) {
     if (plan) { inp.removeAttribute('max'); if (editPast) inp.removeAttribute('min'); else inp.min = today; } else { inp.removeAttribute('min'); inp.max = today; }
     if (!keepDate) {
       if (plan && (!inp.value || inp.value <= today)) inp.value = S.addDays(today, 1);
-      else if (!plan && inp.value > today) inp.value = today;
+      else if (!plan && inp.value > today) inp.value = S.workToday();
     }
   }
   const f = $('#logForm');

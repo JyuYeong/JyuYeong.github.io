@@ -448,8 +448,35 @@ function leaveSlipKeepOpen() {
   const b = Ed.flush();
   if (b !== null && b !== p.body) { p.body = b; p.updated_at = now(); persistSlips(); }
 }
-// main.js의 이력 저장에서 부른다
-export function markFiled(ids, logId) {
+// ---------- 이력을 쓰면서 함께 정리 (v2.8.22) ----------
+// 새 이력 창에 "함께 정리할 쪽지"를 보인다: 작업일과 같은 날, 이 이력의 연결 대상에 붙어 있고 아직 정리되지 않은 쪽지
+//   + 쪽지 화면에서 지금 열어 둔 쪽지(아직 아무 데도 붙이지 않았어도). 쪽지에 붙은 Task가 모두 이 이력에 있을 때만 미리 켜 둔다
+//   (다른 Task 내용이 남은 쪽지가 조용히 정리되지 않게)
+function slipsForLog(cp, date) {
+  if (cp.editId || cp.kind === 'plan' || cp.slipIds.length || !sd()) return [];
+  const inLog = l => ({ task: cp.taskIds, label: cp.labelIds, topic: cp.topicIds })[l.type].includes(l.id);
+  const openId = st.ui.page.kind === 'slips' ? ui.openId : null;
+  if (openId) leaveSlipKeepOpen(); // 방금 적은 내용이 제목으로 보이게
+  return S.liveSlips(sd()).filter(p => !p.filed_at).map(p => {
+    const ls = linksOf(p), hit = ls.some(inLog), open = p.id === openId;
+    if (!(hit && (p.day === date || open)) && !(open && !ls.length)) return null;
+    if (!open && isBlank(p)) return null;
+    const ts = ls.filter(l => l.type === 'task');
+    return { p, on: cp.slipPick.get(p.id) ?? (hit && ts.every(inLog)), linked: ls.length > 0 };
+  }).filter(Boolean).sort((a, b) => S.compareSlipsAcross(a.p, b.p));
+}
+export const lgSlipIds = (cp, date) => slipsForLog(cp, date).filter(x => x.on).map(x => x.p.id);
+export function refreshLgSlips(cp, date) {
+  const row = $('#lgSlRow');
+  if (!row) return;
+  const list = slipsForLog(cp, date);
+  row.hidden = !list.length;
+  row.innerHTML = list.length ? `<span class="fl">함께 정리할 쪽지 <small>(저장하면 “정리됨”)</small></span>${list.map(({ p, on, linked }) => `<label class="lgslp"><input type="checkbox" data-lgslip="${p.id}"${on ? ' checked' : ''}><span class="t">${esc(previewOf(p).title || '빈 쪽지')}</span><small>${md(p.day)} ${timeOf(p.created_at)}${linked ? '' : ' · 이 이력의 대상에 연결'}</small></label>`).join('')}` : '';
+}
+// main.js의 이력 저장에서 부른다. links를 주면 아무 데도 붙지 않은 쪽지를 그 이력의 대상에 붙인다
+export function markFiled(ids, logId, links = null) {
+  leaveSlipKeepOpen();
+  if (links) for (const p of ids.map(slip).filter(Boolean)) if (!linksOf(p).length) for (const k of Object.values(KEY)) p[k] = [...links[k]];
   const ts = now();
   let n = 0;
   for (const p of ids.map(slip).filter(Boolean)) { Object.assign(p, { filed_at: ts, log_id: logId, updated_at: ts }); n++; }

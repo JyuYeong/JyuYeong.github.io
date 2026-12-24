@@ -96,7 +96,7 @@ function doneDialog(t, m) {
   const today = S.todayKST();
   openDlg('msdone', '단계 완료', `<form id="msDoneForm" data-tid="${t.id}" data-mid="${m.id}" class="vform" autocomplete="off">
     <p class="msdn">${ic('check')}<b>${esc(m.name)}</b></p>
-    <label class="fl" for="msDate">완료일</label><input class="in xs" type="date" id="msDate" max="${today}" value="${today}" required>
+    <label class="fl" for="msDate">완료일</label><input class="in xs" type="date" id="msDate" max="${today}" value="${S.workToday()}" required>
     <label class="fl" for="msNote">한 줄 메모 (선택)</label><input class="in" id="msNote" maxlength="300" placeholder="예: 벤더에서 조치 버전 전달 받음" enterkeyhint="done">
     <p class="hint">작업 이력에 “작업”으로 남고, 그날 날짜별 체크에 반영됩니다.</p>
     <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">완료</button></div></form>`);

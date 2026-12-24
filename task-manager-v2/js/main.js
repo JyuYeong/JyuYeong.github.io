@@ -10,7 +10,7 @@ import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshS
 import { applyLgNs, lgNsMsg } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
 import { openHome } from './today.js';
-import { markFiled, initSlips } from './slips.js';
+import { markFiled, lgSlipIds, initSlips } from './slips.js';
 import { pullEditor as pullDocEditor, onDocsMerged } from './docs.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, holidaysHtml, TK_STATE } from './dialogs.js';
 
@@ -336,6 +336,7 @@ document.addEventListener('click', async e => {
     case 'q-dir': st.q.dir = el.dataset.v; refreshFilter(); break;
     case 'q-group': st.q.group = el.dataset.v; refreshFilter(); break;
     case 'q-hide': st.q.hideDone = !st.q.hideDone; refreshFilter(); break;
+    case 'q-wait': st.q.wait = !st.q.wait; refreshFilter(); break;
     case 'q-ns': st.q.nextStep = !st.q.nextStep; refreshFilter(); break;
     case 'q-reset': st.q = { ...DEFAULT_Q }; st.ui.filter = 'all'; refreshFilter(); break;
     case 'toggle-views': st.ui.viewsOpen = !st.ui.viewsOpen; savePrefs(); renderSide(); break;
@@ -427,6 +428,7 @@ document.addEventListener('click', async e => {
     case 'feed-more': feedMore(); renderList(); break;
     case 'md-h': case 'md-b': case 'md-li': case 'md-ol': case 'md-q': case 'md-hl': case 'md-code': mdFormat(act.slice(3)); break;
     case 'md-preview': togglePreview(el); break;
+    case 'lg-day': $('#lgDate').value = el.dataset.d; refreshDateNote(); break;
     case 'lg-kind': setKind(el.dataset.v); break;
     case 'plan-done': { const l = S.logById(st.logs, id); if (l && S.isPlan(l) && !S.planDone(l)) openComposer(PLAN_TARGET(l), null, { planId: l.id }); break; }
     case 'q-plan': st.q.plan = !st.q.plan; refreshFilter(); break;
@@ -524,6 +526,7 @@ dlg.addEventListener('input', e => {
   if (e.target.id === 'lgSearch') { composer.query = e.target.value; refreshSuggest(); return; }
   if (e.target.id === 'lgBody') { refreshCount(); fitLogBody(); return; }
   if (e.target.id === 'lgDate') { refreshDateNote(); return; }
+  if (e.target.dataset.lgslip) { composer.slipPick.set(e.target.dataset.lgslip, e.target.checked); return; }
   if (e.target.id !== 'q-text') return;
   st.q.text = e.target.value.trim(); savePrefs(); renderList();
   const b = dlg.querySelector('[data-act=close-dlg].primary');
@@ -548,12 +551,14 @@ function saveLog(f) {
   if (!n) { toast('연결할 라벨·주제·Task가 없습니다'); return; }
   const links = { task_ids: ids, label_ids: lids, topic_ids: gids };
   const fromSlips = !l && composer.slipIds?.length ? [...composer.slipIds] : [];
+  const withSlips = l ? [] : lgSlipIds(composer, date); // v2.8.22: 창에서 켜 둔 "함께 정리할 쪽지"
   if (l) S.updateLog(st.logs, l, { body, work_date: date, kind, ...links, ...(kind !== 'plan' ? { done_at: null, done_log_id: null } : {}) });
   else l = S.createLog(st.logs, { work_date: date, body, kind, ...links });
   // 계획에서 "작업으로 기록"한 것이면 원래 계획은 지운다 (v2.8.11: 예전엔 "계획 ✓"로 남겼다)
   const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
   if (plan && plan.id !== l.id) S.deleteLog(st.logs, plan);
-  const filedN = fromSlips.length ? markFiled(fromSlips, l.id) : 0; // V8: 쪽지에서 만든 초안이면 쪽지를 정리됨으로
+  const filedN = fromSlips.length ? markFiled(fromSlips, l.id) : 0;
+  const withN = withSlips.length ? markFiled(withSlips, l.id, links) : 0; // V8: 쪽지에서 만든 초안이면 쪽지를 정리됨으로
   // 대기 중인 Task에 처음 "작업" 이력을 남기면 진행 중으로 ("이벤트"·"계획"은 상태를 바꾸지 않음)
   const moved = kind === 'work' ? ids.map(taskById).filter(t => t.status === 'todo') : [];
   moved.forEach(t => { t.status = 'in_progress'; t.completed_at = null; t.updated_at = now(); });
@@ -566,7 +571,7 @@ function saveLog(f) {
   renderList(); renderPanel();
   const lid = l.id;
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
-  const nsMsg = nsT ? ' · ' + lgNsMsg() : '';
+  const nsMsg = (withN ? ` · 쪽지 ${withN}장 정리됨` : '') + (nsT ? ' · ' + lgNsMsg() : '');
   if (filedN) { toast(`저장했습니다 · 쪽지 ${filedN}장 정리됨`); return; }
   if (plan) { toast('작업으로 기록했습니다 · 계획은 지웠습니다' + nsMsg); return; }
   if (kind === 'plan') { toast(`계획을 저장했습니다 · ${relPlan(date, S.todayKST())} 예정`); return; }

@@ -1563,3 +1563,24 @@ body.dp-full .dph2{min-height:56px}
 .tdrecs li>.in{flex:1;min-width:0}
 .tdrecs .tdrn .in{width:68px}
 .tdrecs .tdwr{min-width:40px;text-align:right}
+
+/* ---------- v2.8.22 회신 대기 · 함께 정리할 쪽지 ---------- */
+.nswt{display:inline-flex;align-items:center;gap:3px;flex:none;padding:1px 8px 1px 6px;border:1px solid transparent;border-radius:999px;background:var(--soft);color:var(--ink2);font:inherit;font-size:11.5px;font-weight:700;line-height:1.5;white-space:nowrap;font-variant-numeric:tabular-nums}
+button.nswt{cursor:pointer;min-height:26px}
+button.nswt:hover{border-color:var(--line)}
+.nswt .ic,.nsc.wt .ic{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;flex:none}
+.nsc.wt{background:var(--soft);border-color:var(--line);color:var(--ink2)}
+.nsc.wt b{flex:none;font-weight:700;font-variant-numeric:tabular-nums}
+.nsc.wt b::before{content:"·";margin-right:4px}
+.nswt.due,.nsc.wt.due{background:var(--tk-caution-bg);border-color:transparent;color:var(--tk-caution)}
+.nswb{display:flex;gap:8px;flex-wrap:wrap}
+.nswb .btn{flex:1}
+.lgwt{display:flex;align-items:center;gap:10px;min-height:36px;margin-top:4px}
+.lgwt .nsoff .ic{width:13px;height:13px}
+.lgwt select{width:auto;min-width:0;max-width:230px}
+.lgsl{display:flex;flex-direction:column;gap:2px}
+.lgsl .fl small{font-weight:500;color:var(--muted)}
+.lgslp{display:flex;align-items:center;gap:8px;min-height:34px;font-size:13.5px;cursor:pointer}
+.lgslp input{flex:none}
+.lgslp .t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lgslp small{flex:none;color:var(--muted);font-size:12px}

@@ -6,7 +6,7 @@ import { timelineHtml } from './logs.js';
 import { plainMd } from './md.js';
 import { renderPage, labelHeadHtml } from './views.js';
 import { msCardHtml, msPanelHtml } from './ms.js';
-import { nsChipHtml, nsPanelHtml, openSteps, hasNs, nsResetEdit } from './ns.js';
+import { nsChipHtml, nsPanelHtml, openSteps, hasNs, hasWait, nsResetEdit } from './ns.js';
 import { remainingCount } from './today.js';
 import { unfiledCount, slipsPanelHtml } from './slips.js';
 import { docSecHtml, docBadge, docSearchText, beforePanelRender, afterPanelRender } from './docs.js';
@@ -49,6 +49,7 @@ function matches(t, now) {
     if (!hay.includes(q.text.toLowerCase())) return false;
   }
   if (q.nextStep && (!hasNs(t) || S.isFin(t))) return false;
+  if (q.wait && (!hasWait(t) || S.isFin(t))) return false;
   if (q.plan && !S.nextPlan(t.id, now.date)) return false;
   if (q.due !== 'any') {
     const due = S.dueOf(t);
@@ -115,7 +116,7 @@ function groupsOf(t, now) {
 export function filterActiveCount() {
   const q = st.q;
   return (q.text ? 1 : 0) + (q.statuses.length ? 1 : 0) + (q.urgencies.length ? 1 : 0) + (q.labels.length ? 1 : 0) + (q.topics.length ? 1 : 0)
-    + (q.due !== 'any' ? 1 : 0) + (q.group !== 'none' ? 1 : 0) + (q.sort !== 'due' || q.dir !== 'asc' ? 1 : 0) + (!q.hideDone && !q.statuses.length ? 1 : 0) + (q.nextStep ? 1 : 0) + (q.plan ? 1 : 0);
+    + (q.due !== 'any' ? 1 : 0) + (q.group !== 'none' ? 1 : 0) + (q.sort !== 'due' || q.dir !== 'asc' ? 1 : 0) + (!q.hideDone && !q.statuses.length ? 1 : 0) + (q.nextStep ? 1 : 0) + (q.wait ? 1 : 0) + (q.plan ? 1 : 0);
 }
 
 // ---------- 저장 + 다시 그리기 ----------

@@ -27,6 +27,9 @@ export function nowKST() {
   return { date: dateFmt.format(d), time: timeFmt.format(d) };
 }
 export const todayKST = () => nowKST().date;
+// v2.8.22 업무일: 07:00에 넘어가는 하루. 자정이 지나도 07시 전이면 전날이다 (밤에 하루를 정리하므로)
+// 오늘 할 일(목록·Keep·기간·주기), 작업 이력과 마일스톤 완료일의 기본 날짜에만 쓴다. 마감·지연·D-day·계획은 달력 날짜(todayKST) 그대로
+export const workToday = () => dueDay(Date.now());
 export const kstDateOf = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? dateFmt.format(d) : null; };
 const utc = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
 export const dayDiff = (from, to) => Math.round((utc(to) - utc(from)) / 86400000); // to - from (일)
@@ -189,7 +192,7 @@ export function createTask(doc, fields = {}) {
     milestones: [], // V5.6: [{ id, name, done: 'YYYY-MM-DD'|null, added, log_id }]
     due_history: [], // V5.8: 마감 변경 이력 [{ at, from, to, why? }] (why: v2.8.13 변경 사유)
     next_step: null, // V7.7: 다음 스텝 { text, set_at } | null (Task당 한 건) → v2.8.13: { id, text, set_at }, steps 중 지정한 줄
-    steps: [], // v2.8.13 Next step 목록 [{ id, text, done_at, at }]
+    steps: [], // v2.8.13 Next step 목록 [{ id, text, done_at, at, wait? }] (wait: v2.8.22 회신 대기 { since: 'YYYY-MM-DD' })
     created_at: ts, updated_at: ts, completed_at: null, deleted_at: null,
     ...fields,
   };
@@ -199,7 +202,7 @@ export function createTask(doc, fields = {}) {
 export const taskById = (doc, id) => doc.tasks.find(t => t.id === id && !t.deleted_at) || null;
 
 // 마감 변경 이력 (V5.8): t.due_history = [{ at, from, to }] — from/to는 'YYYY-MM-DD' 또는 'YYYY-MM-DD HH:MM', 없으면 null
-// - 이력의 '하루'는 KST 07:00 ~ 다음 날 07:00 (새벽 작업을 전날로 묶기 위해, 이 이력에만 쓰는 기준)
+// - 이력의 '하루'는 KST 07:00 ~ 다음 날 07:00 (새벽 작업을 전날로 묶기 위해. v2.8.22부터 업무일(workToday)도 같은 기준)
 // - Task를 만든 날(위 기준)에는 마감이 바뀌어도 남기지 않는다. 그날의 마지막 마감이 이후 변경의 '변경 전'이 된다
 // - 마감을 처음 정한 것(이력 없음 + 이전 값 없음)도 변경으로 치지 않는다
 // - 같은 날 안에 다시 고치면 그날 기록의 '변경 후'만 마지막 값으로 바꾼다. 결국 원래대로면 그 기록은 지운다
@@ -525,7 +528,7 @@ export const winChecks = doc => liveChecks(doc).filter(isWinCheck)
 export const repChecks = doc => liveChecks(doc).filter(c => c.rep && !c.done_at)
   .sort((a, b) => ((a.day || '9999') < (b.day || '9999') ? -1 : (a.day || '9999') > (b.day || '9999') ? 1 : byOrder(a, b)));
 // 오늘 챙겨야 하는 개수: 오늘 목록 + 마지막 날이거나 지난 "기간 안에" (빨간 점·메뉴 개수)
-export const dueCount = (doc, space, today = todayKST()) => liveChecks(doc)
+export const dueCount = (doc, space, today = workToday()) => liveChecks(doc)
   .filter(c => spaceOf(c) === space && (isActiveCheck(c) || (isWinCheck(c) && c.win.to <= today))).length;
 export const doneChecksOn = (doc, date) => liveChecks(doc).filter(c => c.done_at && c.done_day === date).sort((a, b) => (a.done_at < b.done_at ? -1 : 1));
 export const keptChecks = doc => liveChecks(doc).filter(c => !c.done_at && c.keep && !(c.rep?.mode === 'none' && !c.day))
@@ -535,14 +538,14 @@ const nextOrder = doc => activeChecks(doc).reduce((m, c) => Math.max(m, ordOf(c)
 export function createCheck(doc, { title, task_id = null, space = 'work' }) {
   title = String(title || '').trim().slice(0, 200);
   if (!title) return null;
-  const ts = nowIso(), today = todayKST();
+  const ts = nowIso(), today = workToday();
   const c = { id: uniqueId('C-', doc.checks), title, task_id: task_id || null, first_day: today, day: today, keep: false, order: nextOrder(doc), done_at: null, done_day: null, marked: false, created_at: ts, updated_at: ts, deleted_at: null };
   if (space === 'home') c.space = 'home';
   doc.checks.push(c);
   return c;
 }
 // Keep 날짜가 된 항목을 오늘 목록 맨 아래로 돌려놓는다. 바뀐 개수를 돌려준다
-export function rollChecks(doc, today = todayKST()) {
+export function rollChecks(doc, today = workToday()) {
   const due = liveChecks(doc).filter(c => !c.done_at && c.keep && c.day && c.day <= today).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : byOrder(a, b)));
   let o = nextOrder(doc);
   const ts = nowIso();
@@ -573,7 +576,7 @@ export function repFirst(rule, from) {
 export const repNext = (rep, base) => (rep.mode === 'none' ? null : rep.mode === 'after' ? addDays(base, rep.n) : repFirst(rep, addDays(base > rep.due ? base : rep.due, 1)));
 // 날짜를 정한다: 오늘까지면 오늘 목록, 뒤면 Keep
 export function placeCheck(doc, c, day) {
-  if (!day || day > todayKST()) keepCheck(c, day);
+  if (!day || day > workToday()) keepCheck(c, day);
   else if (c.keep || isWinCheck(c)) unkeepCheck(doc, c);
 }
 export function setRep(doc, c, rule, day) {
@@ -589,7 +592,7 @@ export function spawnRep(doc, c) {
   let n = doc.checks.find(x => x.id === id);
   if (n && !n.deleted_at) return null;
   if (!n) { n = { id }; doc.checks.push(n); }
-  Object.assign(n, { title: c.title, task_id: c.task_id, first_day: todayKST(), day, keep: true, order: nextOrder(doc), done_at: null, done_day: null, marked: false,
+  Object.assign(n, { title: c.title, task_id: c.task_id, first_day: workToday(), day, keep: true, order: nextOrder(doc), done_at: null, done_day: null, marked: false,
     created_at: ts, updated_at: ts, deleted_at: null, rep: { ...c.rep, seq: c.rep.seq + 1, due: day } });
   if (c.space === 'home') n.space = 'home'; else delete n.space;
   if (c.rep.count) n.uses = 0; else delete n.uses;
@@ -606,7 +609,7 @@ export function unspawnRep(doc, c) {
   if (n.uses) c.uses = (c.uses || 0) + n.uses;
   n.deleted_at = n.updated_at = nowIso();
 }
-export function skipRep(c, today = todayKST()) {
+export function skipRep(c, today = workToday()) {
   const day = repNext(c.rep, c.rep.due > today ? c.rep.due : today);
   c.rep = { ...c.rep, due: day };
   keepCheck(c, day);
@@ -625,7 +628,7 @@ export function repCycles(doc, c) {
     });
 }
 // 지금 주기와 평균. days: 지난 날 수(오늘 했으면 0), due: 기록만 항목이 평균의 90%면 'near', 평균에 닿으면 'now' (두 번 이상 잰 뒤부터)
-export function repStats(doc, c, today = todayKST()) {
+export function repStats(doc, c, today = workToday()) {
   const cycles = repCycles(doc, c), start = cycles.length ? cycles[cycles.length - 1].c.done_day : c.rep.from || null;
   const avg = k => { const v = cycles.map(r => r[k]).filter(x => x !== null); return { n: v.length, v: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }; };
   const days = start ? dayDiff(start, today) : null, avgDays = avg('days'), avgUses = c.rep.count ? avg('uses') : { n: 0, v: null };
@@ -641,7 +644,7 @@ export function removeRepRecord(doc, c, id) {
   x.deleted_at = x.updated_at = ts;
 }
 export function keepCheck(c, day = null) { Object.assign(c, { keep: true, day: day || null, updated_at: nowIso() }); }
-export function unkeepCheck(doc, c) { Object.assign(c, { keep: false, day: todayKST(), order: nextOrder(doc), updated_at: nowIso() }); }
+export function unkeepCheck(doc, c) { Object.assign(c, { keep: false, day: workToday(), order: nextOrder(doc), updated_at: nowIso() }); }
 // 순서 바꾸기: ids는 오늘 목록의 새 순서. 바뀐 것만 updated_at을 고친다
 export function reorderChecks(doc, ids) {
   const ts = nowIso();
@@ -651,7 +654,7 @@ export function checkToTop(doc, c) {
   const list = activeChecks(doc).filter(x => x.id !== c.id && spaceOf(x) === spaceOf(c));
   reorderChecks(doc, [c.id, ...list.map(x => x.id)]);
 }
-export const carryDays = (c, today = todayKST()) => (c.day && c.day < today ? dayDiff(c.day, today) : 0);
+export const carryDays = (c, today = workToday()) => (c.day && c.day < today ? dayDiff(c.day, today) : 0);
 
 // ---------- 쪽지 (V8) ----------
 // 별도 문서 { schema: 'tm2-slips', slips: [] } (Drive에는 쪽지 날짜 기준 월별 파일)
