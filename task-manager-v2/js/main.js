@@ -9,7 +9,7 @@ import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, re
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
 import { applyLgNs, lgNsMsg } from './ns.js';
 import { dashOpen, feedMore } from './views.js';
-import './today.js';
+import { openHome } from './today.js';
 import { markFiled, initSlips } from './slips.js';
 import { pullEditor as pullDocEditor, onDocsMerged } from './docs.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, holidaysHtml, TK_STATE } from './dialogs.js';
@@ -811,6 +811,10 @@ new ResizeObserver(es => {
     if (what !== 'saved' && ['vault', 'label'].includes(st.ui.page.kind)) { renderList(); renderSide(); }
   });
   loadPrefs();
+  if (new URLSearchParams(location.search).get('go') === 'home') { // v2.8.21: 앱 아이콘 길게 누르기 → 주기 관리
+    st.ui.page = { kind: 'today', id: null }; openHome();
+    history.replaceState(null, '', location.pathname);
+  }
   renderAll();
   Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, getDocs: () => { pullDocEditor(); return st.docs; }, apply: applyMerged, onStatus: renderSyncLabel });
   if (purgedPlans) persistLogs();

@@ -16,6 +16,14 @@
     }
   },
   "lang": "ko",
+  "shortcuts": [
+    {
+      "name": "주기 관리 (Home)",
+      "short_name": "주기 관리",
+      "url": "./?go=home",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",
