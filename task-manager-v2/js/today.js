@@ -3,13 +3,14 @@
 // v2.8.21: 반복을 "주기 관리"로 넓힘 — 기록만, 횟수 세기, 며칠째·평균, 지난 기록 고치기
 // v2.8.22: '오늘'은 07시에 넘어간다(S.workToday). 회신 대기 중인 Next step 줄이면 며칠째 기다리는지와 "더 기다리기"
 // v2.8.23: 주기 관리에 "기간 안에 한 번"(매주 목~일, 매월 11~15일). 시작일이 공휴일이면 직전 근무일에 올라온다
+// v2.8.24: Task를 연결하면 그 Task의 Next step에도 줄을 만들어 잇는다
 // 데이터는 core 문서의 checks (store.js). 화면은 #page에 그리되, 입력칸은 다시 그려도 지워지지 않도록 뼈대를 유지한다
 import * as S from './store.js';
 import { st, taskById, persist } from './state.js';
 import { $, esc, ic, stIcon, toast, openDlg, dlg, openMenu } from './util.js';
 import { findTasks, dayLabel } from './logs.js';
 import { renderList, renderSide, renderPanel, touch } from './render.js';
-import { syncStepFromCheck, relDay, checkWaitHtml, waitStepOf, waitDialog } from './ns.js';
+import { syncStepFromCheck, relinkStep, renameStepFromCheck, relDay, checkWaitHtml, waitStepOf, waitDialog } from './ns.js';
 
 const doc = () => st.doc;
 const now = () => new Date().toISOString();
@@ -209,6 +210,22 @@ export function renderToday(el) {
 }
 const refresh = () => { renderList(); renderSide(); };
 
+// ---------- Next step과 잇기 (v2.8.24) ----------
+const touchAll = ts => { for (const t of new Set(ts)) { touch(t); if (st.ui.selectedId === t.id) renderPanel(); } };
+const LINK_MSG = { new: 'Task의 Next step에도 넣었습니다', same: 'Next step의 같은 할 일과 이었습니다', off: 'Next step에서도 뺐습니다' };
+// 항목의 연결 Task를 바꾸고(null이면 해제) Next step 줄을 맞춘다. 알림 문구를 돌려준다
+function setTask(c, id) {
+  const from = c.task_id;
+  c.task_id = id; c.updated_at = now();
+  return syncLink(c, from);
+}
+function syncLink(c, from) {
+  const r = relinkStep(c, from);
+  touchAll(r.tasks);
+  if (!r.tasks.length && r.how && st.ui.selectedId === c.task_id) renderPanel(); // 줄 옆 날짜만 바뀐 경우
+  return LINK_MSG[r.how] || '';
+}
+
 // ---------- 입력: # 으로 Task 찾기 ----------
 // 검색어가 비어 있으면 끝나지 않은 Task를 기본 순서(마감 순)로
 const openTasks = n => st.doc.tasks.filter(t => !t.deleted_at && !S.isFin(t)).sort(S.compareDefault).slice(0, n).map(t => ({ t }));
@@ -240,12 +257,14 @@ function pickTask(input, id) {
 function addItems(lines) {
   const p = pick.tdInput, items = lines.map(x => x.replace(/(^|\s)#\S*$/, '').trim()).filter(Boolean);
   if (!items.length) return 0;
-  for (const title of items) S.createCheck(doc(), { title, task_id: p.taskId && taskById(p.taskId) ? p.taskId : null, space: ui.space });
+  let msg = '';
+  for (const title of items) msg = syncLink(S.createCheck(doc(), { title, task_id: p.taskId && taskById(p.taskId) ? p.taskId : null, space: ui.space }), null) || msg;
   p.taskId = null;
   $('#tdLink').innerHTML = '';
   persist(); refresh();
   const list = $('#tdList');
   list?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  if (msg) toast(msg);
   return items.length;
 }
 
@@ -482,6 +501,7 @@ dlg.addEventListener('submit', e => {
   if (!isWin && rule.mode === 'none' && f.from && !f.from.value) { toast('마지막으로 한 날을 고르세요'); return; }
   const task_id = p.taskId && taskById(p.taskId) ? p.taskId : null;
   let c = f.dataset.cid ? S.checkById(doc(), f.dataset.cid) : null;
+  const from = c ? c.task_id : null;
   if (f.dataset.cid && (!c || c.done_at)) { dlg.close(); return; } // 창을 연 사이 다른 기기에서 끝내거나 지운 항목
   if (!c) c = S.createCheck(doc(), { title, task_id, space: ui.space });
   Object.assign(c, { title, task_id, updated_at: now() });
@@ -491,11 +511,14 @@ dlg.addEventListener('submit', e => {
     if (c.win.from > S.workToday()) ui.soonOpen = true;
   } else {
     if (f.count.checked) { rule.count = true; c.uses = Math.max(0, Math.floor(+f.uses.value) || 0); } else delete c.uses;
-    const from = f.from ? f.from.value : c.rep?.from;
-    if (from) rule.from = from;
+    const last = f.from ? f.from.value : c.rep?.from;
+    if (last) rule.from = last;
     S.setRep(doc(), c, rule, rule.mode === 'none' ? null : f.day.value);
     if (c.keep && c.day) toast(`${mdw(S.repRise(doc(), c))}에 오늘 할 일로 올라옵니다`);
   }
+  // 새 항목이거나 연결 Task가 바뀌었을 때만 줄을 만든다 (기간만 고칠 때는 그대로)
+  if (task_id !== from) { const msg = syncLink(c, from); if (msg && isWin) toast(msg); }
+  touchAll([renameStepFromCheck(c)].filter(Boolean));
   persist(); dlg.close(); refresh();
 });
 dlg.addEventListener('input', e => { if (e.target.id === 'tdLinkQ') $('#tdLinkSug').innerHTML = linkSugHtml(e.target.value); });
@@ -515,6 +538,7 @@ dlg.addEventListener('submit', e => {
     const title = String(fd.get('title') || '').trim().slice(0, 200);
     if (!title) return;
     c.title = title; c.updated_at = now();
+    touchAll([renameStepFromCheck(c)].filter(Boolean));
   }
   persist(); dlg.close(); refresh();
 });
@@ -612,7 +636,7 @@ function itemMenu(anchor, c) {
   } });
   items.push({ label: '이름 고치기', icon: ic('edit'), onPick: () => editDialog(c) });
   items.push({ label: t ? 'Task 바꾸기…' : 'Task 연결…', icon: ic('link'), onPick: () => linkDialog(c) });
-  if (c.task_id) items.push({ label: 'Task 연결 해제', onPick: () => { c.task_id = null; c.updated_at = now(); persist(); refresh(); } });
+  if (c.task_id) items.push({ label: 'Task 연결 해제', onPick: () => { const msg = setTask(c, null); persist(); refresh(); if (msg) toast(msg); } });
   items.push({ label: c.rep && !c.done_at ? '주기 관리 끝내기 (삭제)' : '삭제', icon: ic('trash'), onPick: () => {
     c.deleted_at = now(); c.updated_at = c.deleted_at; persist(); refresh();
     toast('삭제했습니다', { act: 'td-restore', id: c.id, label: '실행 취소' });
@@ -664,8 +688,10 @@ document.addEventListener('click', e => {
     }
     case 'td-link-pick': {
       const x = S.checkById(doc(), $('#tdLinkDlg')?.dataset.cid);
-      if (x) { x.task_id = el.dataset.id; x.updated_at = now(); persist(); refresh(); }
+      const msg = x ? setTask(x, el.dataset.id) : '';
+      if (x) { persist(); refresh(); }
       dlg.close();
+      if (msg) toast(msg);
       break;
     }
     case 'td-restore': {

@@ -545,6 +545,7 @@ export function normalizeLogs(ld) {
 //     v2.8.23: to(기간 안에 한 번) — 'week'는 끝 요일(days는 시작 요일 하나), 'month'는 끝 날짜. 시작일(due)에 올라와 repEnd까지 한 번만 하면 된다.
 //       시작일이 등록한 공휴일이면 직전 근무일에 미리 올린다(repRise)
 //     반복마다 끝나지 않은 항목은 항상 하나. 완료하면 다음 항목을 만들어 Keep에 넣고 rep_next에 그 ID를 남긴다(완료 취소용)
+//   step_id: 이어진 Next step 줄 ID (v2.8.14). step_auto: Task를 연결하면서 그 줄이 생겼는지 (v2.8.24, 연결을 풀면 줄도 거둔다)
 //   uses: 이번 주기의 사용 횟수 (rep.count일 때). 완료하면 그 기록에 남고 다음 항목은 0부터
 // 못 끝낸 항목은 다음 날 그대로 남고(day는 그대로라 +N일로 보인다), Keep 날짜가 된 항목은 오늘 목록 맨 아래로 돌아온다
 export const liveChecks = doc => live(doc.checks);

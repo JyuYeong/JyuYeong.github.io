@@ -7,6 +7,7 @@
 //   줄 옆에 날짜를 보이고, 오늘 할 일에서 그 항목을 완료하면 이 줄도 완료(완료 취소면 되돌림)
 // v2.8.22: 회신 대기 — 줄에 wait: { since }를 붙인다. "다시 확인할 날"은 따로 두지 않고 그 줄의 오늘 할 일 날짜를 그대로 쓴다
 //   (그날 오늘 할 일에 올라오고, 완료하면 이 줄도 완료 = 답을 받음. 답이 없으면 "더 기다리기"로 날짜만 미룬다)
+// v2.8.24: 반대 방향 — 오늘 할 일에서 Task를 연결하면 이 목록에 줄을 만들어 잇는다(relinkStep). 그렇게 생긴 줄은 항목에 step_auto를 남긴다
 import * as S from './store.js';
 import { st, selTask, taskById, persist } from './state.js';
 import { $, esc, ic, toast, openMenu, openDlg, dlg } from './util.js';
@@ -65,11 +66,11 @@ function uncheck(t, s) {
 function rename(t, s, text) {
   const v = clean(text);
   if (!v || v === s.text) return false;
+  const c = schedOf(t, s), cut = isCut(c, s);
   s.text = v;
   if (isPin(t, s)) t.next_step.text = v;
-  // 날짜를 정해 둔 오늘 할 일 항목 이름도 같이
-  const c = schedOf(t, s);
-  if (c) { c.title = v; c.updated_at = new Date().toISOString(); persist(); }
+  // 날짜를 정해 둔 오늘 할 일 항목 이름도 같이 (길어서 줄에서만 잘린 이름은 그대로 둔다)
+  if (c && !cut) { c.title = v; c.updated_at = new Date().toISOString(); persist(); }
   return true;
 }
 function remove(t, s) {
@@ -93,6 +94,8 @@ export function schedOf(t, s) {
   if (c && !c.step_id) c.step_id = s.id;
   return c || null;
 }
+// 오늘 할 일 이름이 길어 이 줄에는 앞부분만 들어간 경우. 줄 글로 덮어쓰면 뒷부분이 사라진다
+const isCut = (c, s) => !!c && c.title.length > NS_MAX && clean(c.title) === s.text;
 const WD = '일월화수목금토';
 // 오늘 · 내일 · 모레 · 12/19(금)
 export function relDay(d, today = S.workToday()) {
@@ -144,7 +147,7 @@ function placeSched(t, s, day) {
   if (c) {
     S.placeCheck(st.doc, c, day);
     if (c.win) { delete c.win; delete c.win_today; c.updated_at = new Date().toISOString(); }
-    if (c.title !== s.text) { c.title = s.text; c.updated_at = new Date().toISOString(); }
+    if (c.title !== s.text && !isCut(c, s)) { c.title = s.text; c.updated_at = new Date().toISOString(); }
   } else {
     c = S.createCheck(st.doc, { title: s.text, task_id: t.id });
     if (!c) return null;
@@ -265,6 +268,51 @@ export function syncStepFromCheck(c, done) {
   if (done && !s.done_at) check(t, s);
   else if (!done && s.done_at) uncheck(t, s);
   else return null;
+  return t;
+}
+
+// ---------- 오늘 할 일에서 Task를 연결했을 때 (v2.8.24) ----------
+// 항목의 task_id를 바꾼 뒤 today.js가 부른다. from: 바꾸기 전 Task ID(새 항목이면 null)
+// - 앞 Task: 연결하면서 생긴 줄(step_auto)은 거두고, 직접 적었거나 원래 있던 줄은 남긴다
+// - 새 Task: 거둔 줄을 옮기거나 새로 만든다. 같은 글의 남은 줄이 있으면 그 줄과 잇는다
+//   주기 관리 항목, 이미 완료한 항목(옮기는 줄이 없을 때), 끝난 Task에는 만들지 않는다
+// 돌려주는 값: { tasks: 바뀐 Task들, how: 'new' | 'same' | 'off' | '' }
+export function relinkStep(c, from = null) {
+  const tasks = [];
+  let moved = null, how = '';
+  if (c.step_id && from !== c.task_id) {
+    const old = from && taskById(from), s = old && stepById(old, c.step_id);
+    const shared = S.liveChecks(st.doc).some(x => x !== c && x.task_id === from && x.step_id === c.step_id);
+    if (s && c.step_auto && !shared) { remove(old, s); tasks.push(old); moved = s; how = 'off'; }
+    delete c.step_id; delete c.step_auto;
+  }
+  const t = c.task_id ? taskById(c.task_id) : null;
+  if (!t || S.isFin(t) || c.rep || (c.done_at && !moved) || (c.step_id && stepById(t, c.step_id))) return { tasks, how };
+  const text = clean(c.title);
+  if (!text) return { tasks, how };
+  const same = c.done_at ? null : openSteps(t).find(s => s.text === text);
+  if (same) {
+    if (moved?.wait && !same.wait) { same.wait = moved.wait; tasks.push(t); }
+    c.step_id = same.id; delete c.step_auto;
+    how = 'same';
+  } else {
+    const s = moved || { id: newId(), text, done_at: null, at: new Date().toISOString() };
+    const a = stepsOf(t);
+    let i = a.length;
+    while (!s.done_at && i > 0 && a[i - 1].done_at) i--;
+    a.splice(i, 0, s);
+    c.step_id = s.id; c.step_auto = true;
+    tasks.push(t);
+    how = 'new';
+  }
+  return { tasks, how };
+}
+// 연결하면서 생긴 줄은 오늘 할 일에서 이름을 고치면 같이 고친다. 바뀐 Task를 돌려준다(없으면 null)
+export function renameStepFromCheck(c) {
+  const t = c.step_auto && c.task_id ? taskById(c.task_id) : null, s = t && stepById(t, c.step_id), v = clean(c.title);
+  if (!s || !v || s.text === v) return null;
+  s.text = v;
+  if (isPin(t, s)) t.next_step.text = v;
   return t;
 }
 
