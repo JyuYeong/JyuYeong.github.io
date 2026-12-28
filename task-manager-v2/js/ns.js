@@ -8,6 +8,7 @@
 // v2.8.22: 회신 대기 — 줄에 wait: { since }를 붙인다. "다시 확인할 날"은 따로 두지 않고 그 줄의 오늘 할 일 날짜를 그대로 쓴다
 //   (그날 오늘 할 일에 올라오고, 완료하면 이 줄도 완료 = 답을 받음. 답이 없으면 "더 기다리기"로 날짜만 미룬다)
 // v2.8.24: 반대 방향 — 오늘 할 일에서 Task를 연결하면 이 목록에 줄을 만들어 잇는다(relinkStep). 그렇게 생긴 줄은 항목에 step_auto를 남긴다
+// v2.8.25: 작업 이력 창에서 남은 줄을 골라 바로 지정한다(완료와 함께도). 이력 창에서는 줄 글을 고치지 않는다
 import * as S from './store.js';
 import { st, selTask, taskById, persist } from './state.js';
 import { $, esc, ic, toast, openMenu, openDlg, dlg } from './util.js';
@@ -505,65 +506,95 @@ document.addEventListener('pointerdown', e => {
 // 다른 Task를 열면 편집 상태는 버린다
 export const nsResetEdit = id => { if (editFor && editFor !== id) editFor = editId = null; };
 
-// ---------- 작업 이력 입력 창 ----------
-// 연결된 Task가 하나이고 끝나지 않은 Task일 때만 보인다. 지정한 줄을 미리 채워 두고,
-// 그대로 두면 유지·고치면 그 줄 글을 고침·비우면 지정 해제·"완료"면 그 줄을 체크. 지정한 줄이 없을 때 적으면 새 줄로 추가하고 지정
+// ---------- 작업 이력 입력 창 (v2.8.25) ----------
+// 연결된 Task가 하나이고 끝나지 않은 Task일 때만 보인다. 위: 지금 지정한 줄 + "완료". 아래: 다음 Next step — 남은 줄에서 고르거나 새로 적는다
+// 아무것도 안 고르면 그대로. 고르면 지정만 옮기고 앞 줄은 남은 줄로 둔다("완료"를 켰으면 완료). 줄 글 고치기·지정 해제는 Task 상세에서만
 export function lgNsHtml() { return '<div class="fsec lgns" id="lgNsRow" hidden></div>'; }
-let lgFor = null, lgMsg = '';
+let lgFor = null, lgMsg = '', lgPick = null, lgWaitOn = false; // lgPick: 고른 줄 ID, lgWaitOn: "회신 대기"를 직접 켰는지
 export function refreshLgNs(taskIds) {
   const row = $('#lgNsRow');
   if (!row) return;
   const t = taskIds.length === 1 ? taskById(taskIds[0]) : null;
   if (!t || S.isFin(t)) { row.hidden = true; row.innerHTML = ''; lgFor = null; return; }
   if (lgFor === t.id && row.innerHTML) { row.hidden = false; return; }
-  lgFor = t.id;
-  const ns = nsOf(t), w = ns && isWaiting(stepById(t, ns.id));
-  row.innerHTML = `<label class="fl" for="lgNs">${ic('play')}Next step <small>(선택 · 다시 열면 바로 이어서 할 일)</small></label>
-    <div class="lgnsin"><input class="in xs" id="lgNs" maxlength="${NS_MAX}" value="${esc(ns ? ns.text : '')}" placeholder="예: 센서 파일 테스트" data-tid="${t.id}" enterkeyhint="done">
-    ${ns ? '<label class="nsoff"><input type="checkbox" id="lgNsOff">완료</label>' : ''}</div>
-    <div class="lgwt"><label class="nsoff"><input type="checkbox" id="lgNsWait"${w ? ' checked' : ''}>${ic('wait')}회신 대기</label>
+  lgFor = t.id; lgPick = null; lgWaitOn = false;
+  const ns = nsOf(t), rest = openSteps(t).filter(s => !isPin(t, s));
+  row.dataset.tid = t.id;
+  row.dataset.sid = ns ? ns.id : '';
+  row.innerHTML = `<span class="fl">${ic('play')}Next step</span>
+    ${ns ? `<div class="lgnow"><span class="t">${esc(ns.text)}</span><label class="nsoff"><input type="checkbox" id="lgNsOff">완료</label></div>` : ''}
+    <label class="fl lgnx" for="lgNs">${ns ? '다음 Next step' : '지정할 Next step'} <small>(선택 · ${rest.length ? '아래에서 고르거나 새로 적기' : '다시 열면 바로 이어서 할 일'})</small></label>
+    <input class="in xs" id="lgNs" maxlength="${NS_MAX}" placeholder="예: 센서 파일 테스트" enterkeyhint="done" autocomplete="off">
+    ${rest.length ? `<div class="lgpk" role="group" aria-label="남은 할 일에서 고르기">${rest.map(s => `<button type="button" data-act="lgns-pick" data-sid="${s.id}" aria-pressed="false"><i class="rd" aria-hidden="true"></i><span class="t">${esc(s.text)}</span>${isWaiting(s) ? `<span class="nswt">${ic('wait')}대기 ${waitDays(s)}일째</span>` : schedChip(t, s)}</button>`).join('')}</div>` : ''}
+    <div class="lgwt"><label class="nsoff"><input type="checkbox" id="lgNsWait">${ic('wait')}회신 대기</label>
     <select class="in xs" id="lgNsDay" aria-label="다시 확인할 날" hidden>${WAIT_QUICK.map(([n, name]) => { const d = workdayAfter(n); return `<option value="${d}"${n === 3 ? ' selected' : ''}>${name} ${md(d)}(${WD[S.weekdayOf(d)]}) 확인</option>`; }).join('')}<option value="">날짜 없이</option></select></div>`;
   row.hidden = false;
+  syncLgNs();
 }
 export const resetLgNs = () => { lgFor = null; };
 export const lgNsMsg = () => lgMsg;
+// 저장하면 어떻게 되는지. cur: 창을 열 때 지정돼 있던 줄, done: 그 줄을 완료, next: 지정할 남은 줄, text: 새로 만들 글
+function lgPlan() {
+  const row = $('#lgNsRow'), inp = $('#lgNs');
+  const t = row && !row.hidden && inp ? taskById(row.dataset.tid) : null;
+  if (!t) return null;
+  const cur = row.dataset.sid ? stepById(t, row.dataset.sid) : null;
+  const done = !!(cur && $('#lgNsOff')?.checked), v = clean(inp.value);
+  const open = openSteps(t).filter(s => !(done && s === cur));
+  // 같은 글의 남은 줄이 있으면 새로 만들지 않고 그 줄을 지정한다
+  const next = (v ? open.find(s => s.text === v) : open.find(s => s.id === lgPick)) || null;
+  const keep = !next && !v && !done && cur && !cur.done_at ? cur : null;
+  return { t, cur, done, next, text: next ? '' : v, target: next || keep };
+}
+// 고른 줄 표시와 "회신 대기"를 저장 뒤 지정될 줄에 맞춘다
+function syncLgNs() {
+  const p = lgPlan();
+  if (!p) return;
+  document.querySelectorAll('#lgNsRow [data-act="lgns-pick"]').forEach(b => b.setAttribute('aria-pressed', String(!!p.next && b.dataset.sid === p.next.id)));
+  $('#lgNsRow .lgnow')?.classList.toggle('off', p.done);
+  const w = $('#lgNsWait'), was = isWaiting(p.target);
+  w.disabled = !p.target && !p.text;
+  w.checked = !w.disabled && (lgWaitOn || was);
+  $('#lgNsDay').hidden = !w.checked || was; // 이미 대기 중이면 날짜가 정해져 있다
+}
 // 이력 저장 때 호출. 바뀐 Task를 돌려준다(없으면 null). 알림 문구는 lgNsMsg()
 export function applyLgNs() {
   lgMsg = '';
-  const inp = $('#lgNs'), row = $('#lgNsRow');
-  if (!inp || !row || row.hidden) return null;
-  const t = taskById(inp.dataset.tid);
-  if (!t) return null;
-  const ns = nsOf(t), s = ns ? stepById(t, ns.id) : null, v = clean(inp.value);
-  if (s && $('#lgNsOff')?.checked) { check(t, s); lgMsg = 'Next step 완료'; return t; }
-  if (s && !v) { unpin(t); lgMsg = 'Next step 지정 해제'; return t; }
-  if (!v) return null;
-  let x = s;
-  if (s) { if (rename(t, s, v)) lgMsg = 'Next step 고침'; }
-  else {
-    addSteps(t, [v]);
-    const a = openSteps(t);
-    x = a[a.length - 1];
+  const p = lgPlan();
+  if (!p) return null;
+  const { t, cur, done, next, text } = p, w = !!$('#lgNsWait')?.checked, msg = [];
+  if (done && !cur.done_at) { check(t, cur); msg.push('Next step 완료'); }
+  let x = p.target;
+  if (text) { addSteps(t, [text]); x = openSteps(t).at(-1); }
+  if (x && (text || next) && !isPin(t, x)) {
+    msg.push(done ? '다음 Next step 지정' : nsOf(t) ? 'Next step 바꿈' : 'Next step 지정');
     pin(t, x);
-    lgMsg = 'Next step 지정';
   }
   // 회신 대기: 새로 켜면 이 이력의 날짜부터 기다린 것으로 본다. 이미 대기 중이면 그대로, 끄면 푼다
-  const w = !!$('#lgNsWait')?.checked;
-  if (w && !isWaiting(x)) {
+  if (x && w && !isWaiting(x)) {
     const day = $('#lgNsDay').value || null;
     if (day) setWait(t, x, $('#lgDate')?.value, day);
     else x.wait = { since: $('#lgDate')?.value || S.workToday() };
     renderSide();
-    lgMsg = `회신 대기${day ? ` · ${relDay(day)} 다시 확인` : ''}`;
-  } else if (!w && isWaiting(x)) { delete x.wait; lgMsg = '회신 대기 풂'; }
+    msg.push(`회신 대기${day ? ` · ${relDay(day)} 다시 확인` : ''}`);
+  } else if (x && !w && isWaiting(x)) { delete x.wait; msg.push('회신 대기 풂'); }
+  lgMsg = msg.join(' · ');
   return lgMsg ? t : null;
 }
+dlg.addEventListener('click', e => {
+  const b = e.target.closest('[data-act="lgns-pick"]');
+  if (!b) return;
+  // 고른 줄을 한 번 더 누르면 고르기 취소
+  lgPick = b.getAttribute('aria-pressed') === 'true' ? null : b.dataset.sid;
+  $('#lgNs').value = '';
+  syncLgNs();
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'lgNs') { lgPick = null; syncLgNs(); }
+});
 document.addEventListener('change', e => {
-  if (e.target.id === 'lgNsWait') { // 새로 켤 때만 다시 확인할 날을 고른다 (이미 대기 중이면 날짜가 정해져 있다)
-    const t = taskById($('#lgNs')?.dataset.tid), ns = t && nsOf(t);
-    $('#lgNsDay').hidden = !e.target.checked || !!(ns && isWaiting(stepById(t, ns.id)));
-  }
-  if (e.target.id === 'lgNsOff') { const i = $('#lgNs'); if (i) i.disabled = e.target.checked; }
+  if (e.target.id === 'lgNsWait') { lgWaitOn = e.target.checked; $('#lgNsDay').hidden = !lgWaitOn || isWaiting(lgPlan()?.target); }
+  if (e.target.id === 'lgNsOff') syncLgNs();
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'lgNs' && e.key === 'Enter' && !e.isComposing) e.preventDefault(); // Enter로 창이 저장되지 않게

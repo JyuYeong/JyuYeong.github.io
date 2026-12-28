@@ -1,5 +1,6 @@
 // V5.6 마일스톤: Task마다 선택해서 쓰는 단계 목록. 아는 단계까지만 적어 두고 순서·추가·삭제는 자유
-// 지금 단계 = 완료되지 않은 첫 단계. 단계를 완료하면 작업 이력("작업")이 자동으로 남는다
+// 지금 단계 = 완료도 pass도 아닌 첫 단계. 단계를 완료하면 작업 이력("작업")이 자동으로 남는다
+// v2.8.25 pass: 방향이 바뀌어 하지 않고 넘긴 단계. passed에 날짜만 남기고(완료 아님) 작업 이력·Task 상태는 건드리지 않는다. 진행 수(n/m)에서는 뺀다
 import * as S from './store.js';
 import { st, persistLogs, selTask, liveTasks, taskById } from './state.js';
 import { $, esc, ic, toast, dlg, openDlg, armed } from './util.js';
@@ -11,11 +12,12 @@ const NAME_MAX = 60;
 
 // ---------- 데이터 ----------
 export const msOf = t => (Array.isArray(t.milestones) ? t.milestones : []);
-export const msCurIndex = t => msOf(t).findIndex(m => !m.done);
-// 지금 단계에 머문 날: 바로 앞 단계 완료일(없으면 단계를 적은 날)부터
+export const msCurIndex = t => msOf(t).findIndex(m => !m.done && !m.passed);
+const msCount = ms => { const pass = ms.filter(m => m.passed).length; return { done: ms.filter(m => m.done).length, pass, all: ms.length - pass }; };
+// 지금 단계에 머문 날: 바로 앞 단계를 완료하거나 넘긴 날(없으면 단계를 적은 날)부터
 function curSince(t, i) {
   const ms = msOf(t);
-  for (let k = i - 1; k >= 0; k--) if (ms[k].done) return ms[k].done;
+  for (let k = i - 1; k >= 0; k--) if (ms[k].done || ms[k].passed) return ms[k].done || ms[k].passed;
   return ms[i].added || S.kstDateOf(t.created_at);
 }
 function stayText(t, i, today) {
@@ -42,13 +44,13 @@ const find = (t, mid) => msOf(t).find(m => m.id === mid);
 export function msCardHtml(t, now, extra = '') {
   const ms = msOf(t);
   if (!ms.length) return extra ? `<div class="msline">${extra}</div>` : '';
-  const i = msCurIndex(t), done = ms.filter(m => m.done).length;
+  const i = msCurIndex(t), { done, pass, all } = msCount(ms), passTx = pass ? ` · pass ${pass}` : '';
   const fin = S.isFin(t);
-  const dots = ms.length <= 12 ? `<span class="msdots" aria-hidden="true">${ms.map((m, k) => `<i class="${m.done ? 'd' : k === i ? 'c' : ''}"></i>`).join('')}</span>` : `<span class="msfrac">${done}/${ms.length}</span>`;
+  const dots = ms.length <= 12 ? `<span class="msdots" aria-hidden="true">${ms.map((m, k) => `<i class="${m.done ? 'd' : m.passed ? 'p' : k === i ? 'c' : ''}"></i>`).join('')}</span>` : `<span class="msfrac">${done}/${all}</span>`;
   let text;
   if (i >= 0) text = `<span class="msn">${esc(ms[i].name)}</span>${fin ? '' : `<span class="msd">${stayText(t, i, now.date)}</span>`}`;
-  else text = fin ? '<span class="msd">모든 단계 완료</span>' : '<span class="msn nx">다음 단계 미정</span>';
-  return `<div class="msline${fin ? ' fin' : ''}"><span class="msmain" title="마일스톤 ${done}/${ms.length}${i >= 0 ? ` · 지금: ${esc(ms[i].name)}` : ''}">${dots}${text}</span>${extra}</div>`;
+  else text = fin ? `<span class="msd">${all ? '모든 단계 완료' : '모든 단계 pass'}</span>` : '<span class="msn nx">다음 단계 미정</span>';
+  return `<div class="msline${fin ? ' fin' : ''}"><span class="msmain" title="마일스톤 ${done}/${all}${passTx}${i >= 0 ? ` · 지금: ${esc(ms[i].name)}` : ''}">${dots}${text}</span>${extra}</div>`;
 }
 
 // ---------- 상세 ----------
@@ -56,13 +58,13 @@ let editFor = null; // 편집 모드인 Task ID
 export function msPanelHtml(t) {
   const ms = msOf(t);
   const editing = editFor === t.id && ms.length > 0;
-  const i = msCurIndex(t), done = ms.filter(m => m.done).length;
+  const i = msCurIndex(t), { done, pass, all } = msCount(ms), passTx = pass ? ` · pass ${pass}` : '';
   const today = S.todayKST();
-  const head = `<div class="shrow"><span class="sh0">마일스톤${ms.length ? ` <span class="n">${done}/${ms.length}</span>` : ''}</span>
+  const head = `<div class="shrow"><span class="sh0">마일스톤${ms.length ? ` <span class="n">${done}/${all}${passTx}</span>` : ''}</span>
     ${ms.length ? `<button type="button" class="btn xs" data-act="ms-edit" aria-pressed="${editing}">${editing ? '편집 끝' : '편집'}</button>` : ''}</div>`;
   let rows = '';
   if (editing) {
-    rows = ms.map((m, k) => `<li class="ms ed${m.done ? ' done' : ''}" draggable="true" data-mid="${m.id}">
+    rows = ms.map((m, k) => `<li class="ms ed${m.done ? ' done' : m.passed ? ' passed' : ''}" draggable="true" data-mid="${m.id}">
       <span class="msgrip" title="끌어서 순서 바꾸기" aria-hidden="true">${ic('dots')}</span>
       <input class="in xs" data-ms-name="${m.id}" value="${esc(m.name)}" maxlength="${NAME_MAX}" aria-label="${k + 1}단계 이름" enterkeyhint="done">
       <button type="button" class="icbtn xs" data-act="ms-up" data-mid="${m.id}" aria-label="위로"${k === 0 ? ' disabled' : ''}>${ic('up')}</button>
@@ -70,13 +72,13 @@ export function msPanelHtml(t) {
       <button type="button" class="icbtn xs" data-act="ms-del" data-mid="${m.id}" aria-label="${esc(m.name)} 삭제">${ic('trash')}</button></li>`).join('');
   } else {
     rows = ms.map((m, k) => {
-      const cls = m.done ? 'done' : k === i ? 'cur' : 'todo';
-      const sub = m.done ? `${md(m.done)} 완료` : k === i && !S.isFin(t) ? stayText(t, k, today) : '';
-      const lbl = m.done ? `${m.name}: ${md(m.done)} 완료됨. 완료를 취소하려면 선택` : `${m.name}: 완료로 표시하려면 선택`;
-      return `<li class="ms ${cls}"><button type="button" class="msb" data-act="ms-tap" data-mid="${m.id}" aria-label="${esc(lbl)}"><i>${m.done ? ic('check') : ''}</i><span class="msn">${esc(m.name)}</span>${sub ? `<span class="msm">${sub}</span>` : ''}</button></li>`;
+      const cls = m.done ? 'done' : m.passed ? 'passed' : k === i ? 'cur' : 'todo';
+      const sub = m.done ? `${md(m.done)} 완료` : m.passed ? `${md(m.passed)} pass` : k === i && !S.isFin(t) ? stayText(t, k, today) : '';
+      const lbl = m.done ? `${m.name}: ${md(m.done)} 완료됨. 완료를 취소하려면 선택` : m.passed ? `${m.name}: ${md(m.passed)} pass로 넘김. 되돌리려면 선택` : `${m.name}: 완료로 표시하려면 선택`;
+      return `<li class="ms ${cls}"><button type="button" class="msb" data-act="ms-tap" data-mid="${m.id}" aria-label="${esc(lbl)}"><i>${m.done ? ic('check') : m.passed ? ic('pass') : ''}</i><span class="msn">${esc(m.name)}</span>${sub ? `<span class="msm">${sub}</span>` : ''}</button>${m.done || m.passed || S.isFin(t) ? '' : `<button type="button" class="icbtn xs mspass" data-act="ms-pass" data-mid="${m.id}" title="pass로 넘기기" aria-label="${esc(m.name)}: pass로 넘기기">${ic('pass')}</button>`}</li>`;
     }).join('');
   }
-  const next = ms.length && i < 0 && !S.isFin(t) ? '<p class="hint msnext">알고 있는 단계를 모두 마쳤습니다. 다음 단계가 정해지면 추가하세요.</p>' : '';
+  const next = ms.length && i < 0 && !S.isFin(t) ? '<p class="hint msnext">남은 단계가 없습니다. 다음 단계가 정해지면 추가하세요.</p>' : '';
   const empty = !ms.length ? '<p class="hint">아는 단계까지만 적어 두고, 끝날 때마다 눌러 완료하세요. 순서·추가·삭제는 언제든 바꿀 수 있습니다.</p>' : '';
   const others = liveTasks().some(x => x.id !== t.id && msOf(x).length);
   return `${head}${empty}${ms.length ? `<ol class="mslist${editing ? ' editing' : ''}">${rows}</ol>` : ''}${next}
@@ -126,6 +128,23 @@ function undoMs(t, m) {
   toast(`‘${m.name}’ 완료를 취소했습니다${drop ? ' (자동 이력도 삭제)' : ''}`);
 }
 
+// ---------- pass (v2.8.25) ----------
+function passDialog(t, m) {
+  openDlg('mspass', 'pass로 넘기기', `<form id="msPassForm" data-tid="${t.id}" data-mid="${m.id}" class="vform" autocomplete="off">
+    <p class="msdn ps">${ic('pass')}<b>${esc(m.name)}</b></p>
+    <p class="hint">완료로 세지 않고 다음 단계로 넘어갑니다. 작업 이력은 남기지 않으며, 넘긴 단계를 누르면 되돌릴 수 있습니다.</p>
+    <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">pass</button></div></form>`);
+  $('#msPassForm [type=submit]').focus();
+}
+function setPass(t, m, on) {
+  m.passed = on ? S.workToday() : null;
+  t.milestones = [...msOf(t)];
+  touch(t); renderPanel();
+  if (!on) { toast(`‘${m.name}’ pass를 취소했습니다`); return; }
+  const i = msCurIndex(t);
+  toast(`‘${m.name}’ pass${i >= 0 ? ` · 지금: ${msOf(t)[i].name}` : ' · 남은 단계 없음'}`);
+}
+
 // ---------- 다른 Task에서 가져오기 ----------
 function importDialog(t) {
   const list = liveTasks().filter(x => x.id !== t.id && msOf(x).length).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)).slice(0, 40);
@@ -159,9 +178,11 @@ document.addEventListener('click', e => {
   switch (act) {
     case 'ms-tap':
       if (!m) break;
-      if (!m.done) doneDialog(t, m);
+      if (m.passed) { if (armed(el, '한 번 더 누르면 pass 취소')) setPass(t, m, false); }
+      else if (!m.done) doneDialog(t, m);
       else if (armed(el, '한 번 더 누르면 완료 취소')) undoMs(t, m);
       break;
+    case 'ms-pass': if (m && !m.done && !m.passed) passDialog(t, m); break;
     case 'ms-edit': editFor = editFor === t.id ? null : t.id; refreshSec(); break;
     case 'ms-up': case 'ms-down': {
       const k = ms.indexOf(m), j = k + (act === 'ms-up' ? -1 : 1);
@@ -199,6 +220,14 @@ document.addEventListener('change', e => {
   if (!v) { e.target.value = m.name; return; }
   if (v === m.name) return;
   m.name = v; t.milestones = [...msOf(t)]; touch(t);
+});
+// pass 확인 창
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'msPassForm') return;
+  e.preventDefault();
+  const t = taskById(e.target.dataset.tid), m = t && find(t, e.target.dataset.mid);
+  dlg.close();
+  if (m && !m.done && !m.passed) setPass(t, m, true);
 });
 // 완료 창
 document.addEventListener('submit', e => {

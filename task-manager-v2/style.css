@@ -912,6 +912,7 @@ body.dm-sheet .panel{height:94dvh}
 .msdots{display:inline-flex;align-items:center;gap:3px;flex:none}
 .msdots i{width:8px;height:8px;border-radius:50%;background:var(--ms-todo)}
 .msdots i.d{background:var(--ms-done)}
+.msdots i.p{background:none;box-shadow:inset 0 0 0 1.5px var(--ms-todo)}
 .msdots i.c{background:var(--ms-cur);box-shadow:0 0 0 2px var(--ms-cur-weak)}
 .msfrac{font-size:11.5px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
 .msline .msn{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -923,6 +924,14 @@ body.dm-sheet .panel{height:94dvh}
 .mslist{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column}
 .ms{position:relative}
 .ms .msb{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 6px;border:0;border-radius:8px;background:none;text-align:left}
+.mslist:not(.editing) .ms{display:flex;align-items:center;gap:2px}
+.ms .msb{flex:1;min-width:0}
+.mspass{flex:none;width:36px;height:36px;color:var(--muted)}
+.mspass:hover{color:var(--ink)}
+.ms.passed .msb i{background:var(--ms-todo)}
+.ms.passed .msb i .ic{width:14px;height:14px;stroke-width:2.6;color:var(--ink)}
+.ms.passed .msn,.ms.ed.passed .in{color:var(--muted)}
+.msdn.ps .ic{color:var(--muted)}
 .ms .msb:hover{background:var(--hover)}
 .ms .msb i{position:relative;z-index:1;width:20px;height:20px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;border:2px solid var(--ms-todo);background:var(--surface)}
 .ms .msb i .ic{width:12px;height:12px;stroke-width:3;color:var(--st-on)}
@@ -1100,9 +1109,18 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .nsage{flex:none;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .lgns .fl{display:flex;align-items:center;gap:4px;color:var(--ns)}
 .lgns .fl small{font-weight:500;color:var(--muted)}
-.lgnsin{display:flex;align-items:center;gap:10px}
-.lgnsin .in{flex:1;min-width:0}
-.lgnsin .in:disabled{text-decoration:line-through;opacity:.6}
+.lgnow{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:8px;background:var(--soft);box-shadow:inset 3px 0 0 var(--ns);font-size:13.5px}
+.lgnow .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.lgnow.off .t{text-decoration:line-through;opacity:.6}
+.lgns .fl.lgnx{margin-top:8px;color:var(--ink2)}
+.lgpk{display:flex;flex-direction:column;gap:2px;max-height:158px;margin-top:4px;overflow-y:auto}
+.lgpk button{display:flex;align-items:center;gap:8px;flex:none;min-height:38px;padding:4px 8px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;font-size:13.5px}
+.lgpk button:hover{background:var(--hover)}
+.lgpk button[aria-pressed=true]{background:var(--soft);box-shadow:inset 0 0 0 1.5px var(--ns)}
+.lgpk .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.lgpk .rd{width:14px;height:14px;flex:none;border:1.5px solid var(--muted);border-radius:50%}
+.lgpk [aria-pressed=true] .rd{border:4.5px solid var(--ns)}
+.nsoff:has(:disabled){opacity:.5;cursor:default}
 .nsoff{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:12.5px;color:var(--ink2);cursor:pointer}
 
 /* ---------- v2.8.14 오늘 할 일 날짜 정하기 · 빨간 점 ---------- */
