@@ -13,6 +13,7 @@ import { dashOpen, feedMore } from './views.js';
 import { openHome } from './today.js';
 import { markFiled, lgSlipIds, initSlips } from './slips.js';
 import { initGlance } from './glance.js';
+import { finishNode } from './flow.js';
 import { pullEditor as pullDocEditor, onDocsMerged } from './docs.js';
 import { labelsHtml, refreshLabelsDlg, openLabels, openTopicsOf, newLabelDialog, newTopicDialog, filterHtml, settingsHtml, tickerHtml, holidaysHtml, TK_STATE } from './dialogs.js';
 
@@ -599,7 +600,10 @@ function saveLog(f) {
     renderList();
     return;
   }
+  const flMsg = composer.flow && !composer.editId ? finishNode(composer.flow.fid, composer.flow.nid, date, [l.id]) : ''; // v2.8.27
+  composer.flow = null;
   renderList(); renderPanel();
+  if (flMsg) { toast(flMsg); return; }
   const lid = l.id;
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });
   const nsMsg = (withN ? ` · 쪽지 ${withN}장 정리됨` : '') + (nsT ? ' · ' + lgNsMsg() : '');
@@ -722,6 +726,7 @@ $('#quick').addEventListener('submit', e => {
   let fields = { label_ids: f !== 'all' && f !== 'none' ? [f] : [] };
   if (p.kind === 'label') fields = { label_ids: p.id !== 'none' && S.labelById(doc(), p.id) ? [p.id] : [] };
   if (p.kind === 'topic') { const g = S.topicById(doc(), p.id); fields = g ? { label_ids: [g.label_id], topic_ids: [g.id] } : {}; }
+  if (p.kind === 'flow') { const f = S.flowById(doc(), p.id); fields = f?.label_id ? { label_ids: [f.label_id] } : {}; }
   if (p.kind === 'dash') fields = {};
   const t = S.createTask(doc(), { title, ...fields });
   input.value = '';

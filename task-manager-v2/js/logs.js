@@ -104,7 +104,7 @@ export function scrollToLog({ date, id }) {
 }
 
 // ---------- 입력·수정 시트 ----------
-export const composer = { editId: null, taskIds: [], labelIds: [], topicIds: [], preview: false, query: '', kind: 'work', slipIds: [], planId: null, ms: null, msMode: 'new', msLog: null };
+export const composer = { editId: null, taskIds: [], labelIds: [], topicIds: [], preview: false, query: '', kind: 'work', slipIds: [], planId: null, flow: null, ms: null, msMode: 'new', msLog: null };
 export const linkTotal = () => composer.taskIds.length + composer.labelIds.length + composer.topicIds.length;
 const topicName = g => `${S.labelById(st.doc, g.label_id)?.name || ''} › ${g.name}`;
 
@@ -191,6 +191,7 @@ export function refreshCount() {
 // target: Task ID 하나, 또는 { taskIds, labelIds, topicIds } (라벨 보기·주제 보기에서 남길 때). 수정이면 이력의 연결을 그대로 쓴다
 // opts (V8 쪽지에서): { body, date, slipIds } — 쪽지를 이어 붙인 초안. 저장하면 그 쪽지들을 "정리됨"으로 표시한다
 // opts (v2.8.26 마일스톤에서): { ms: { tid, mid } } — 단계 완료. 이력을 새로 쓰거나 이미 쓴 이력을 골라 잇는다
+// opts (v2.8.27 흐름에서): { flow: { fid, nid }, kind, date, body } — 저장하면 그 마디를 끝낸다
 // opts (V8.8 계획에서): { planId, body } — "작업으로 기록". 작업·오늘 날짜로 열고, 저장하면 그 계획을 완료(✓)로 표시한다
 export function openComposer(target, editId = null, opts = {}) {
   const l = editId ? S.logById(st.logs, editId) : null;
@@ -201,7 +202,8 @@ export function openComposer(target, editId = null, opts = {}) {
   composer.topicIds = l ? (l.topic_ids || []).filter(id => S.topicById(st.doc, id)) : [...(tg.topicIds || [])];
   composer.preview = false;
   composer.query = '';
-  composer.kind = l ? S.logKind(l) : 'work';
+  composer.kind = l ? S.logKind(l) : opts.kind || 'work';
+  composer.flow = l ? null : opts.flow || null;
   composer.slipPick = new Map(); // v2.8.22: 함께 정리할 쪽지를 직접 켜고 끈 것 (쪽지 ID → 켬)
   composer.slipIds = l ? [] : [...(opts.slipIds || [])];
   composer.planId = l ? null : opts.planId || null;
@@ -217,9 +219,9 @@ export function openComposer(target, editId = null, opts = {}) {
   const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
   // V8.2: PC 쪽지 화면에서는 오른쪽에 붙여 열어 쪽지를 보면서 쓴다
   const dock = st.ui.page.kind === 'slips' && innerWidth >= 1000;
-  openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : plan ? '계획 → 작업으로 기록' : msx ? '단계 완료' : '이력 추가', `<form id="logForm" autocomplete="off">
+  openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : plan ? '계획 → 작업으로 기록' : msx ? '단계 완료' : composer.flow ? '마디 끝내기 · 이력' : '이력 추가', `<form id="logForm" autocomplete="off">
     ${msx ? msPartHtml(msx, msc.list) : ''}
-    <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}"${(plan && v !== 'work') || (msx && v === 'plan') ? ' disabled' : ''}>${lb}</button>`).join('')}</div>
+    <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}"${(plan && v !== 'work') || ((msx || composer.flow) && v === 'plan') ? ' disabled' : ''}>${lb}</button>`).join('')}</div>
     <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${DATE_LBL[composer.kind]}</label><input class="in xs" type="date" id="lgDate" name="work_date" value="${date0}" required><button type="button" class="btn xs" id="lgDayTg" data-act="lg-day" hidden></button><span class="lgnote" id="lgDateNote"></span></div>
     <div class="fsec"><span class="fl">연결 대상</span><div class="lktasks" id="lgLinked">${linkedChipsHtml()}</div>
       <input class="in xs" type="search" id="lgSearch" placeholder="라벨·주제·Task 더 연결 (기억나는 단어 아무거나)" aria-label="연결할 라벨·주제·Task 검색"><div class="lgsug" id="lgSug"></div></div>
@@ -232,7 +234,7 @@ export function openComposer(target, editId = null, opts = {}) {
     ${plan ? `<p class="hint">${esc(dayLabel(plan.work_date))} 계획을 작업으로 남깁니다. 내용을 고쳐 저장하면 이 작업 이력만 남고 원래 계획은 지워집니다.</p>` : ''}
     ${nSlip ? `<p class="hint">쪽지 ${nSlip}장을 이어 붙인 초안입니다. 다듬어서 저장하면 쪽지는 “정리됨”으로 표시됩니다. 가린 부분은 [가림]으로 바꿨습니다.</p>` : ''}
     <p class="hint">이력은 암호화되지 않습니다. 계정·고객사 네트워크 상세 같은 민감 정보는 넣지 마세요. <span class="cnt2" id="lgCount">0자</span></p>
-    <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : msx ? '완료' : '추가'}</button></div>
+    <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : msx ? '완료' : composer.flow ? '저장하고 끝내기' : '추가'}</button></div>
   </form>`, { dock });
   setKind(composer.kind, { keepDate: true }); refreshCount();
   resetLgNs(); refreshLgNs(composer.taskIds);

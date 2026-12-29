@@ -194,6 +194,8 @@ export const hasWait = t => stepsOf(t).some(isWaiting);
 const waitDays = s => Math.max(1, S.dayDiff(s.wait.since, S.workToday()) + 1); // 기다리기 시작한 날이 1일째
 // 다시 확인할 날이 됐는지 (오늘 할 일 목록에 올라와 있으면)
 const waitDue = c => !!c && !S.isWinCheck(c) && (!c.keep || (!!c.day && c.day <= S.workToday()));
+// v2.8.27 흐름에서 읽는 대기 상태: 며칠째, 다시 확인할 날, 확인할 때가 됐는지
+export function waitInfo(t, s) { const c = schedOf(t, s); return { days: waitDays(s), day: c && c.keep ? c.day : null, due: waitDue(c) }; }
 // n일 뒤. 주말·공휴일이면 그다음 근무일
 function workdayAfter(n) {
   let d = S.addDays(S.workToday(), n);

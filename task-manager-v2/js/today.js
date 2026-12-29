@@ -9,6 +9,7 @@ import * as S from './store.js';
 import { st, taskById, persist } from './state.js';
 import { $, esc, ic, stIcon, toast, openDlg, dlg, openMenu } from './util.js';
 import { findTasks, dayLabel } from './logs.js';
+import { flowToday } from './flow.js';
 import { renderList, renderSide, renderPanel, touch } from './render.js';
 import { syncStepFromCheck, relinkStep, renameStepFromCheck, relDay, checkWaitHtml, waitStepOf, waitDialog } from './ns.js';
 
@@ -149,14 +150,16 @@ function histHtml(today) {
 }
 function bodyHtml() {
   const today = S.workToday();
-  const [act, done, kept, reps] = [S.activeChecks(doc()), S.doneChecksOn(doc(), today), S.keptChecks(doc()), S.repChecks(doc())].map(a => a.filter(mine));
+  const fl = ui.space === 'work' ? flowToday() : { ids: new Set(), html: '' }; // v2.8.27: 흐름에서 묶어 보이는 항목은 아래 목록에서 뺀다
+  const [act0, done, kept, reps] = [S.activeChecks(doc()), S.doneChecksOn(doc(), today), S.keptChecks(doc()), S.repChecks(doc())].map(a => a.filter(mine));
+  const act = act0.filter(c => !fl.ids.has(c.id));
   const sec = (key, open, title, n, inner) => `<section class="tdsec"><button type="button" class="gh tdh" data-act="td-sec" data-k="${key}" aria-expanded="${open}">${ic('chev')}${title}<span class="n">${n}</span></button>${open ? inner : ''}</section>`;
   const rk = `rep${ui.space}`, repOpen = ui[rk + 'Open'];
   const repSec = `<section class="tdsec"><div class="tdsh"><button type="button" class="gh tdh" data-act="td-sec" data-k="${rk}" aria-expanded="${repOpen}">${ic('chev')}주기 관리<span class="n">${reps.length || ''}</span></button><button type="button" class="icbtn xs" data-act="td-rep-new" aria-label="주기 관리 항목 추가" title="주기 관리 항목 추가">${ic('plus')}</button></div>
       ${repOpen ? (reps.length ? `<ul class="tdlist">${reps.map(c => repRow(c, today)).join('')}</ul>` : '<p class="hint">청소처럼 주기적으로 할 일이나, 필터처럼 교체한 지 며칠째인지 볼 것을 등록합니다.</p>') : ''}</section>`;
   // 주기 관리는 Home에서는 며칠째인지 보는 곳이라 오늘 목록 바로 아래, Work에서는 아래쪽
-  return winHtml(today) + `<div class="gh tdnow">오늘${act.length ? `<span class="n">${act.length}</span>` : ''}</div>` + (act.length ? `<ol class="tdlist" id="tdList">${act.map((c, i) => activeRow(c, i, today)).join('')}</ol>`
-    : `<p class="empty tdempty">${done.length ? '오늘 할 일을 모두 끝냈습니다.' : '오늘 할 일을 위에 적어 보세요.<br>순서는 끌어서 바꾸고, 미룰 일은 메뉴에서 Keep 하세요.'}</p>`)
+  return winHtml(today) + fl.html + `<div class="gh tdnow">오늘${act.length ? `<span class="n">${act.length}</span>` : ''}</div>` + (act.length ? `<ol class="tdlist" id="tdList">${act.map((c, i) => activeRow(c, i, today)).join('')}</ol>`
+    : fl.ids.size ? '' : `<p class="empty tdempty">${done.length ? '오늘 할 일을 모두 끝냈습니다.' : '오늘 할 일을 위에 적어 보세요.<br>순서는 끌어서 바꾸고, 미룰 일은 메뉴에서 Keep 하세요.'}</p>`)
     + (ui.space === 'home' ? repSec : '')
     + (done.length ? sec('done', ui.doneOpen, '완료', done.length, `<ul class="tdlist">${done.map(doneRow).join('')}</ul>`) : '')
     + (kept.length ? sec('keep', ui.keepOpen, 'Keep', kept.length, `<ul class="tdlist">${kept.map(keepRow).join('')}</ul>`) : '')

@@ -1,5 +1,5 @@
 // V4: 대시보드 · 라벨 보기 · 주제 보기 (목록 자리에 그리는 페이지)
-// st.ui.page = { kind: 'today' | 'list' | 'dash' | 'label' | 'topic' | 'vault', id }
+// st.ui.page = { kind: 'today' | 'list' | 'dash' | 'label' | 'topic' | 'flow' | 'vault', id }
 import * as S from './store.js';
 import { st, liveTasks, taskById, STATUS_LABEL } from './state.js';
 import { $, esc, ic, stIcon } from './util.js';
@@ -9,6 +9,7 @@ import { msBadgeHtml } from './ms.js';
 import { vaultPageHtml, vaultLabelSection } from './vaultui.js';
 import { renderToday, leaveToday } from './today.js';
 import { renderSlips, leaveSlipsPage } from './slips.js';
+import { flowSection, flowDashHtml, flowPageHtml } from './flow.js';
 import { reviewBadge, lastWorkHtml, planBadge } from './render.js';
 
 const doc = () => st.doc;
@@ -97,6 +98,7 @@ function dashHtml() {
     <a class="kpi${stale.length ? ' warn' : ''}" href="#stale"><b>${stale.length}</b>${STALE_DAYS}일+ 손 안 댐</a>
     <div class="kpi"><b>${logs7}</b>최근 7일 작업${ev7 ? ` · 이벤트 ${ev7}` : ''}</div>
   </div>
+  ${flowDashHtml()}
   <section class="pgs"><h3>라벨별 현황</h3>
     ${labels.length || none.length ? `<div class="tblw"><table class="dtbl"><thead><tr><th scope="col">라벨</th>${BUCKETS.map(([, l]) => `<th scope="col">${l}</th>`).join('')}</tr></thead>
       <tbody>${rows}${noneRow}</tbody>
@@ -136,6 +138,7 @@ function labelHtml(id) {
   return `${head(name, { act: 'page-dash', label: '대시보드로' }, `<button type="button" class="btn xs" data-act="go-list" data-scope="label:${id}" data-st="all">목록으로</button>`)}
     ${l?.memo ? `<p class="pgmemo">${esc(l.memo)}</p>` : ''}
     ${statChips(c, 'label:' + id)}
+    ${flowSection(id)}
     ${modeBar}
     ${showAll
       ? `<section class="pgs"><h3>Task <span class="n">${tasks.length}</span></h3>${tasks.length ? `<div class="trows">${tasks.map(t => taskRow(t, now, { showLabels: false, topicsOf: l.id })).join('')}</div>` : '<p class="hint">이 라벨에 연결된 Task가 없습니다.</p>'}</section>`
@@ -173,7 +176,7 @@ export function renderPage() {
   if (isList) return;
   if (p.kind === 'today') { renderToday($('#page')); return; }
   if (p.kind === 'slips') { renderSlips($('#page')); return; }
-  const html = p.kind === 'dash' ? dashHtml() : p.kind === 'label' ? labelHtml(p.id) : p.kind === 'vault' ? vaultPageHtml() : topicHtml(p.id);
+  const html = p.kind === 'dash' ? dashHtml() : p.kind === 'label' ? labelHtml(p.id) : p.kind === 'flow' ? flowPageHtml(p.id) : p.kind === 'vault' ? vaultPageHtml() : topicHtml(p.id);
   const el = $('#page');
   const keep = el.dataset.key === p.kind + (p.id || '') ? el.scrollTop : 0;
   el.innerHTML = html;

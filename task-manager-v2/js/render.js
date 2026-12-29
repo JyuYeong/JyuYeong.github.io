@@ -9,6 +9,7 @@ import { msCardHtml, msPanelHtml } from './ms.js';
 import { nsChipHtml, nsPanelHtml, openSteps, hasNs, hasWait, nsResetEdit } from './ns.js';
 import { renderGlance } from './glance.js';
 import { remainingCount } from './today.js';
+import { flowChip, flowPanelHtml } from './flow.js';
 import { unfiledCount, slipsPanelHtml } from './slips.js';
 import { docSecHtml, docBadge, docSearchText, beforePanelRender, afterPanelRender } from './docs.js';
 
@@ -296,7 +297,7 @@ function cardHtml(t, now) {
     <button class="chk" data-act="menu-status" data-id="${t.id}" aria-label="상태: ${STATUS_LABEL[ds]}${S.isReview(t) && S.reviewKind(t) === 'paused' ? ' (일시 정지 중)' : ''}, 변경하려면 선택" aria-haspopup="menu">${stIcon(S.iconStatus(t, now))}</button>
     <div class="body">
       <div class="row1">${planBadge(t, now.date)}<div class="title">${esc(t.title)}</div><button class="idbtn" data-act="copy-id" data-id="${t.id}" aria-label="Task ID ${t.id} 복사">${t.id}</button></div>
-      <div class="meta">${labelTags(t)}${topicTags(t)}<span class="badge u-${t.urgency}">${URG_LABEL[t.urgency]}</span>${reviewBadge(t, now.date)}${depBadges(t)}${docBadge(t)}</div>
+      <div class="meta">${labelTags(t)}${topicTags(t)}<span class="badge u-${t.urgency}">${URG_LABEL[t.urgency]}</span>${reviewBadge(t, now.date)}${depBadges(t)}${docBadge(t)}${flowChip(t)}</div>
       ${msCardHtml(t, now, nsChipHtml(t))}
       ${datesHtml(t, now)}
       ${dayStripHtml(t, now)}
@@ -465,6 +466,7 @@ function panelHtml(t) {
       </div>` : `<p class="psum">${[S.taskLabels(doc(), t).map(l => l.name).join(', ') || '미분류', rv ? (t.start_date ? '예약 ' + md(t.start_date) + (S.reserveTime(t) ? ' ' + S.reserveTime(t) : '') : '') : [t.start_date ? '시작 ' + md(t.start_date) : '', t.due_date ? '마감 ' + md(t.due_date) : ''].filter(Boolean).join(' · ')].filter(Boolean).map(esc).join(' · ')}</p>`}
     </section>
 
+    ${flowPanelHtml(t)}
     <section class="psec" id="msSec">${msPanelHtml(t)}</section>
     ${S.isFin(t) ? '' : `<section class="psec nssec" id="nsSec">${nsPanelHtml(t)}</section>`}
     ${docSecHtml(t)}

@@ -102,7 +102,7 @@ const stamp = (o, ts = nowIso()) => { o.updated_at = ts; return o; };
 const live = arr => (arr || []).filter(x => !x.deleted_at);
 
 export function emptyDoc() {
-  return { schema: SCHEMA, version: VERSION, updated_at: nowIso(), labels: [], topics: [], tasks: [], views: [], ticker: [], settings: [], checks: [] };
+  return { schema: SCHEMA, version: VERSION, updated_at: nowIso(), labels: [], topics: [], tasks: [], views: [], ticker: [], settings: [], checks: [], flows: [] };
 }
 
 // ---------- 라벨 ----------
@@ -148,6 +148,7 @@ export function deleteLabel(doc, l) {
     t.topic_ids = t.topic_ids.filter(x => !gids.has(x));
     t.updated_at = ts;
   }
+  for (const f of live(doc.flows)) if (f.label_id === l.id) { f.label_id = null; f.updated_at = ts; } // v2.8.27 흐름은 남기고 라벨만 뗀다
   l.deleted_at = ts; l.updated_at = ts;
   return { topics: topics.length, tasks: tasks.length };
 }
@@ -709,6 +710,20 @@ export function checkToTop(doc, c) {
 }
 export const carryDays = (c, today = workToday()) => (c.day && c.day < today ? dayDiff(c.day, today) : 0);
 
+// ---------- 흐름 (v2.8.27) ----------
+// core 문서의 flows 배열. 여러 Task를 가로지르는 처리 순서. Task는 ID로 가리키기만 하고 상태를 복사하지 않는다 (계산은 flow.js)
+// { id: 'F-…', name, label_id|null, nodes: [마디], created_at, updated_at, deleted_at }
+// 마디: { id: 'Y…', kind: 'mail'|'do'|'wait', title(비면 종류·받는 사람으로 만든다), to, cc, links, done: 'YYYY-MM-DD'|null, log_ids: [이력 ID] }
+// links: [{ tid, until: { k: 'ms'(마일스톤)|'st'(Next step 줄), id, text(지워졌을 때 보일 이름) } | null, note, end(이 마디가 끝나면 완료할 Task) }]
+export const liveFlows = doc => live(doc.flows);
+export const flowById = (doc, id) => (id && (doc.flows || []).find(f => f.id === id && !f.deleted_at)) || null;
+export function createFlow(doc, { name, label_id = null }) {
+  const ts = nowIso();
+  const f = { id: uniqueId('F-', doc.flows), name: String(name || '').trim().slice(0, 60), label_id, nodes: [], created_at: ts, updated_at: ts, deleted_at: null };
+  doc.flows.push(f);
+  return f;
+}
+
 // ---------- 쪽지 (V8) ----------
 // 별도 문서 { schema: 'tm2-slips', slips: [] } (Drive에는 쪽지 날짜 기준 월별 파일)
 // 쪽지: { id: 'P-…', day(쓴 날, KST), body(마크다운), task_ids, label_ids, topic_ids, order(같은 날 수동 순서|null),
@@ -821,13 +836,17 @@ export function normalizeDocs(dd) {
 }
 
 // ---------- 문서 정리 ----------
-const CORE_LISTS = ['labels', 'topics', 'tasks', 'views', 'ticker', 'settings', 'checks'];
+const CORE_LISTS = ['labels', 'topics', 'tasks', 'views', 'ticker', 'settings', 'checks', 'flows'];
 // 빠진 필드를 채우고, 30일 지난 삭제 항목을 실제로 지운다
 export function normalize(doc) {
   const d = { ...emptyDoc(), ...doc };
   for (const k of CORE_LISTS) if (!Array.isArray(d[k])) d[k] = [];
   for (const t of d.tasks) {
     for (const k of ['label_ids', 'topic_ids', 'marked_days', 'milestones']) if (!Array.isArray(t[k])) t[k] = [];
+  }
+  for (const f of d.flows) {
+    if (!Array.isArray(f.nodes)) f.nodes = [];
+    for (const n of f.nodes) if (!Array.isArray(n.links)) n.links = [];
   }
   const cut = new Date(Date.now() - PURGE_DAYS * 86400000).toISOString();
   for (const k of CORE_LISTS) d[k] = d[k].filter(x => !x.deleted_at || x.deleted_at > cut);
