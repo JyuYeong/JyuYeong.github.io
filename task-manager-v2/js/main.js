@@ -160,15 +160,22 @@ function topicPicker(anchor, t) {
     return items;
   });
 }
+// v2.8.28: 같은 라벨(하나라도 겹치면)의 Task만, 끝난 Task도 고를 수 있다. 한 Task를 여러 Task의 선행으로 둘 수 있다
 function blockerPicker(anchor, t) {
+  const pred = t.blocked_by ? taskById(t.blocked_by) : null;
   const shared = c => c.label_ids.some(id => t.label_ids.includes(id));
-  const cands = liveTasks()
-    .filter(c => c.id !== t.id && (!S.isFin(c) || c.id === t.blocked_by) && !S.wouldCycle(doc(), t.id, c.id))
-    .sort((a, b) => (shared(a) === shared(b) ? S.compareDefault(a, b) : shared(a) ? -1 : 1));
+  const cands = liveTasks().filter(c => c.id !== t.id && shared(c) && !S.wouldCycle(doc(), t.id, c.id));
+  const endedAt = c => c.completed_at || c.updated_at || '';
+  const open = cands.filter(c => !S.isFin(c)).sort(S.compareDefault);
+  const fin = cands.filter(S.isFin).sort((a, b) => endedAt(b).localeCompare(endedAt(a))); // 최근에 끝난 것부터
   const set = id => { t.blocked_by = id; touch(t); renderPanel(); };
-  const items = [{ label: '없음', cur: !t.blocked_by, onPick: () => set(null) }];
-  cands.forEach(c => items.push({ label: c.title, sub: c.id, icon: stIcon(S.displayStatus(c)), cur: t.blocked_by === c.id, onPick: () => set(c.id) }));
-  if (!cands.length) items.push({ label: '고를 수 있는 Task가 없습니다', disabled: true });
+  const row = c => ({ label: c.title, sub: c.id, icon: stIcon(S.displayStatus(c)), cur: t.blocked_by === c.id, onPick: () => set(c.id) });
+  const items = [{ label: '없음', cur: !pred, onPick: () => set(null) }];
+  // 라벨을 바꿔서 이제 다른 라벨이 된 기존 연결은 풀지 않고 따로 보인다
+  if (pred && !cands.includes(pred)) items.push({ head: true, label: '지금 연결된 Task (다른 라벨)' }, row(pred));
+  if (open.length) items.push({ head: true, label: '끝나지 않은 Task' }, ...open.map(row));
+  if (fin.length) items.push({ head: true, label: '종료된 Task' }, ...fin.map(row));
+  if (!cands.length) items.push({ label: t.label_ids.length ? '같은 라벨에 고를 수 있는 Task가 없습니다' : '라벨을 먼저 지정하면 같은 라벨의 Task를 고를 수 있습니다', disabled: true });
   openMenu(anchor, items);
 }
 

@@ -599,6 +599,7 @@ function pull(c) {
   S.unkeepCheck(doc(), c); c.win_today = true;
   persist(); refresh(); toast('오늘 목록에 넣었습니다');
 }
+// 모든 항목에 아이콘을 단다 (v2.8.28). 아이콘 없는 줄은 묶음 이름뿐이라 분류와 기능이 구분된다
 function itemMenu(anchor, c) {
   const t = c.task_id ? taskById(c.task_id) : null;
   const items = [];
@@ -606,40 +607,40 @@ function itemMenu(anchor, c) {
   const keepTo = day => () => { S.keepCheck(c, day); persist(); refresh(); toast(day ? `${md(day)}에 다시 꺼냅니다` : 'Keep에 보관했습니다'); };
   if (S.isWinCheck(c)) {
     items.push({ label: '오늘 하기', icon: ic('today'), onPick: () => pull(c) });
-    items.push({ label: '기간 바꾸기…', onPick: () => winDialog(c) });
+    items.push({ label: '기간 바꾸기…', icon: ic('range'), onPick: () => winDialog(c) });
     items.push({ head: true, label: '항목' });
   } else if (!c.done_at && c.win) {
-    items.push({ label: '기간 안에로 되돌리기', onPick: () => { c.win_today = false; c.updated_at = now(); persist(); refresh(); } });
-    items.push({ label: '기간 바꾸기…', onPick: () => winDialog(c) });
+    items.push({ label: '기간 안에로 되돌리기', icon: ic('back'), onPick: () => { c.win_today = false; c.updated_at = now(); persist(); refresh(); } });
+    items.push({ label: '기간 바꾸기…', icon: ic('range'), onPick: () => winDialog(c) });
     items.push({ head: true, label: '항목' });
   } else if (!c.done_at) {
     if (c.rep) {
       items.push({ head: true, label: `주기 · ${ruleText(c.rep)}` });
-      items.push({ label: '지난 기록…', onPick: () => repHistDialog(c) });
-      if (c.rep.mode !== 'none') items.push({ label: '이번은 건너뛰기', onPick: () => { const d = S.skipRep(c); persist(); refresh(); toast(`다음은 ${mdw(d)}입니다`); } });
+      items.push({ label: '지난 기록…', icon: ic('hist'), onPick: () => repHistDialog(c) });
+      if (c.rep.mode !== 'none') items.push({ label: '이번은 건너뛰기', icon: ic('skip'), onPick: () => { const d = S.skipRep(c); persist(); refresh(); toast(`다음은 ${mdw(d)}입니다`); } });
       items.push({ label: '주기 바꾸기…', icon: ic('rep'), onPick: () => repDialog(c) });
     }
     if (c.rep?.mode !== 'none') {
       items.push({ head: true, label: 'Keep (나중으로)' });
-      items.push({ label: '내일', sub: md(tmr), onPick: keepTo(tmr) });
-      items.push({ label: '날짜 지정…', onPick: () => keepDialog(c) });
+      items.push({ label: '내일', sub: md(tmr), icon: ic('next'), onPick: keepTo(tmr) });
+      items.push({ label: '날짜 지정…', icon: ic('cal'), onPick: () => keepDialog(c) });
     }
-    if (!c.rep) items.push({ label: '날짜 없이 보관', onPick: keepTo(null) });
-    if (c.keep && c.rep?.mode !== 'none') items.push({ label: '오늘로 꺼내기', onPick: () => { S.unkeepCheck(doc(), c); persist(); refresh(); } });
+    if (!c.rep) items.push({ label: '날짜 없이 보관', icon: ic('box'), onPick: keepTo(null) });
+    if (c.keep && c.rep?.mode !== 'none') items.push({ label: '오늘로 꺼내기', icon: ic('today'), onPick: () => { S.unkeepCheck(doc(), c); persist(); refresh(); } });
     items.push({ head: true, label: '항목' });
   }
   if (!c.done_at && !c.rep && !c.win) {
-    items.push({ label: '기간 안에로…', onPick: () => winDialog(c) });
+    items.push({ label: '기간 안에로…', icon: ic('range'), onPick: () => winDialog(c) });
     items.push({ label: '주기 관리로…', icon: ic('rep'), onPick: () => repDialog(c) });
   }
   const to = S.spaceOf(c) === 'home' ? 'work' : 'home', toName = to === 'home' ? 'Home' : 'Work';
-  items.push({ label: `${toName}${to === 'home' ? '으로' : '로'} 옮기기`, onPick: () => {
+  items.push({ label: `${toName}${to === 'home' ? '으로' : '로'} 옮기기`, icon: ic(to), onPick: () => {
     if (to === 'home') c.space = 'home'; else delete c.space;
     c.updated_at = now(); persist(); refresh(); toast(`${toName}${to === 'home' ? '으로' : '로'} 옮겼습니다`);
   } });
   items.push({ label: '이름 고치기', icon: ic('edit'), onPick: () => editDialog(c) });
   items.push({ label: t ? 'Task 바꾸기…' : 'Task 연결…', icon: ic('link'), onPick: () => linkDialog(c) });
-  if (c.task_id) items.push({ label: 'Task 연결 해제', onPick: () => { const msg = setTask(c, null); persist(); refresh(); if (msg) toast(msg); } });
+  if (c.task_id) items.push({ label: 'Task 연결 해제', icon: ic('unlink'), onPick: () => { const msg = setTask(c, null); persist(); refresh(); if (msg) toast(msg); } });
   items.push({ label: c.rep && !c.done_at ? '주기 관리 끝내기 (삭제)' : '삭제', icon: ic('trash'), onPick: () => {
     c.deleted_at = now(); c.updated_at = c.deleted_at; persist(); refresh();
     toast('삭제했습니다', { act: 'td-restore', id: c.id, label: '실행 취소' });
