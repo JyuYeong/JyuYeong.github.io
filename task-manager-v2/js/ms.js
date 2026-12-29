@@ -5,6 +5,7 @@ import * as S from './store.js';
 import { st, persistLogs, selTask, liveTasks, taskById } from './state.js';
 import { $, esc, ic, toast, dlg, openDlg, armed } from './util.js';
 import { touch, renderPanel } from './render.js';
+import { openMsComposer } from './logs.js';
 
 const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.todayKST().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
 const newId = () => 'M' + Math.random().toString(36).slice(2, 8);
@@ -94,38 +95,60 @@ const refreshSec = focusSel => {
 const save = (t, focusSel) => { touch(t); refreshSec(focusSel); };
 
 // ---------- 완료·취소 ----------
-function doneDialog(t, m) {
-  const today = S.todayKST();
-  openDlg('msdone', '단계 완료', `<form id="msDoneForm" data-tid="${t.id}" data-mid="${m.id}" class="vform" autocomplete="off">
-    <p class="msdn">${ic('check')}<b>${esc(m.name)}</b></p>
-    <label class="fl" for="msDate">완료일</label><input class="in xs" type="date" id="msDate" max="${today}" value="${S.workToday()}" required>
-    <label class="fl" for="msNote">한 줄 메모 (선택)</label><input class="in" id="msNote" maxlength="300" placeholder="예: 벤더에서 조치 버전 전달 받음" enterkeyhint="done">
-    <p class="hint">작업 이력에 “작업”으로 남고, 그날 날짜별 체크에 반영됩니다.</p>
-    <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">완료</button></div></form>`);
-  $('#msNote').focus();
+// v2.8.26: 완료는 작업 이력 창에서 한다(새로 쓰기 / 이미 쓴 이력에 연결). 이력에는 ms: [{ tid, mid, name }]로 어느 단계를 끝냈는지 남긴다
+// 내용 없이 완료하면 본문은 예전처럼 "**단계 완료** · 이름"
+export const msAutoBody = name => `**단계 완료** · ${name}`;
+const isAuto = l => l.body.trimStart().startsWith('**단계 완료**');
+export const msLinks = l => (Array.isArray(l.ms) ? l.ms.filter(x => x && l.task_ids.includes(x.tid)) : []);
+const msName = x => { const t = taskById(x.tid); return (t && find(t, x.mid)?.name) || x.name; };
+// 이력에 보이는 "단계 완료 · 이름" 줄. 본문에 이미 같은 글이 있으면(내용 없이 완료한 이력) 겹쳐 보이지 않게 뺀다
+export function msBadgeHtml(l, tid = null) {
+  const xs = msLinks(l).filter(x => (!tid || x.tid === tid) && !l.body.includes(msAutoBody(x.name)));
+  return xs.length ? `<div class="tlms">${xs.map(x => `<span>${ic('check')}<b>단계 완료</b> · ${esc(msName(x))}</span>`).join('')}</div>` : '';
 }
-function completeMs(t, m, date, note) {
-  const body = `**단계 완료** · ${m.name}${note ? `\n\n${note}` : ''}`;
-  const l = S.createLog(st.logs, { task_ids: [t.id], work_date: date, body, kind: 'work' });
+// 완료 창에서 쓸 단계 (창을 연 사이 지워졌거나 이미 처리됐으면 null)
+export function msTarget(ref) {
+  const t = ref && taskById(ref.tid), m = t && find(t, ref.mid);
+  return m && !m.done && !m.passed ? { t, m } : null;
+}
+// 연결할 수 있는 이력: 이 Task의 작업·이벤트 (계획 제외). fresh = 오늘 쓴, 아직 어느 단계와도 잇지 않은 작업
+export function msLogChoices(t) {
+  const list = S.logsOfTask(st.logs, t.id).filter(l => !S.isPlan(l));
+  const day = S.workToday();
+  return { list, fresh: list.filter(l => l.work_date >= day && S.logKind(l) === 'work' && !msLinks(l).some(x => x.tid === t.id) && !isAuto(l)) };
+}
+// 이력 저장·연결 뒤 호출: 단계를 완료하고 이력에 단계를 적는다. linked = 이미 쓴 이력에 연결, extra = 알림 뒤에 붙일 글
+export function finishMs(t, m, date, l, { linked = false, extra = '' } = {}) {
+  S.updateLog(st.logs, l, { ms: [...(Array.isArray(l.ms) ? l.ms : []).filter(x => x.mid !== m.id || x.tid !== t.id), { tid: t.id, mid: m.id, name: m.name }] });
   m.done = date; m.log_id = l.id;
   t.milestones = [...msOf(t)];
   // 작업 이력과 같은 규칙: 대기 중이면 진행 중으로
   const moved = t.status === 'todo';
   if (moved) { t.status = 'in_progress'; t.completed_at = null; }
   persistLogs(); touch(t); renderPanel();
-  const i = msCurIndex(t);
-  if (i < 0 && !S.isFin(t)) toast('마지막 단계까지 완료했습니다', { act: 'ms-finish', id: t.id, label: 'Task도 완료' });
-  else toast(`‘${m.name}’ 완료${i >= 0 ? ` · 다음: ${msOf(t)[i].name}` : ''}${moved ? ' · “진행 중”으로 바꿈' : ''}`);
+  const i = msCurIndex(t), how = linked ? ' · 이력에 연결' : '';
+  if (i < 0 && !S.isFin(t)) toast(`마지막 단계까지 완료했습니다${how}${extra}`, { act: 'ms-finish', id: t.id, label: 'Task도 완료' });
+  else toast(`‘${m.name}’ 완료${how}${i >= 0 ? ` · 다음: ${msOf(t)[i].name}` : ''}${moved ? ' · “진행 중”으로 바꿈' : ''}${extra}`);
 }
 function undoMs(t, m) {
-  // 자동으로 남긴 이력은 이 Task에만 연결되어 있으면 함께 지운다
+  // 내용 없이 자동으로 남은 이력만 함께 지운다. 직접 쓴 이력이나 연결한 이력은 단계 표시만 뗀다
   const l = m.log_id ? S.logById(st.logs, m.log_id) : null;
-  const drop = l && S.logLinkCount(l) === 1 && l.task_ids[0] === t.id;
-  if (drop) { S.deleteLog(st.logs, l); persistLogs(); }
+  let note = '';
+  if (l) {
+    const all = Array.isArray(l.ms) ? l.ms : [], mine = all.find(x => x.tid === t.id && x.mid === m.id), rest = all.filter(x => x !== mine);
+    // mine이 없으면 v2.8.25까지의 자동 이력(한 줄 메모 포함)
+    const auto = mine ? l.body.trim() === msAutoBody(mine.name) : isAuto(l);
+    if (auto && !rest.length && S.logLinkCount(l) === 1 && l.task_ids[0] === t.id) { S.deleteLog(st.logs, l); note = ' (자동 이력도 삭제)'; }
+    else {
+      if (mine) S.updateLog(st.logs, l, { ms: rest, ...(auto && rest.length ? { body: msAutoBody(rest[0].name) } : {}) });
+      note = ' (작업 이력은 그대로)';
+    }
+    persistLogs();
+  }
   m.done = null; m.log_id = null;
   t.milestones = [...msOf(t)];
   touch(t); renderPanel();
-  toast(`‘${m.name}’ 완료를 취소했습니다${drop ? ' (자동 이력도 삭제)' : ''}`);
+  toast(`‘${m.name}’ 완료를 취소했습니다${note}`);
 }
 
 // ---------- pass (v2.8.25) ----------
@@ -179,7 +202,7 @@ document.addEventListener('click', e => {
     case 'ms-tap':
       if (!m) break;
       if (m.passed) { if (armed(el, '한 번 더 누르면 pass 취소')) setPass(t, m, false); }
-      else if (!m.done) doneDialog(t, m);
+      else if (!m.done) openMsComposer(t, m);
       else if (armed(el, '한 번 더 누르면 완료 취소')) undoMs(t, m);
       break;
     case 'ms-pass': if (m && !m.done && !m.passed) passDialog(t, m); break;
@@ -228,18 +251,6 @@ document.addEventListener('submit', e => {
   const t = taskById(e.target.dataset.tid), m = t && find(t, e.target.dataset.mid);
   dlg.close();
   if (m && !m.done && !m.passed) setPass(t, m, true);
-});
-// 완료 창
-document.addEventListener('submit', e => {
-  if (e.target.id !== 'msDoneForm') return;
-  e.preventDefault();
-  const t = taskById(e.target.dataset.tid), m = t && find(t, e.target.dataset.mid);
-  const date = $('#msDate').value;
-  if (!m) { dlg.close(); return; }
-  if (!date || date > S.todayKST()) { toast('완료일은 오늘 이전이어야 합니다'); return; }
-  const note = $('#msNote').value.trim();
-  dlg.close();
-  completeMs(t, m, date, note);
 });
 // 편집 모드: 끌어서 순서 바꾸기 (마우스). 휴대폰은 ↑↓ 버튼
 let dragId = null;

@@ -8,6 +8,7 @@ import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openM
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml, dueTxt } from './render.js';
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
 import { applyLgNs, lgNsMsg } from './ns.js';
+import { finishMs, msTarget, msAutoBody } from './ms.js';
 import { dashOpen, feedMore } from './views.js';
 import { openHome } from './today.js';
 import { markFiled, lgSlipIds, initSlips } from './slips.js';
@@ -546,8 +547,21 @@ dlg.addEventListener('input', e => {
 });
 function saveLog(f) {
   const fd = new FormData(f);
-  const body = String(fd.get('body') || '').replace(/\s+$/, '');
+  let body = String(fd.get('body') || '').replace(/\s+$/, '');
   const date = String(fd.get('work_date') || '');
+  // v2.8.26: 마일스톤 단계 완료로 연 창
+  const msx = composer.ms ? msTarget(composer.ms) : null;
+  if (composer.ms && !msx) { toast('이 단계는 이미 처리됐거나 지워졌습니다'); dlg.close(); return; }
+  if (msx && composer.msMode === 'link') {
+    const l = composer.msLog ? S.logById(st.logs, composer.msLog) : null;
+    if (!l) { toast('연결할 이력을 고르세요'); return; }
+    if (!date || date > S.todayKST()) { toast('완료일은 오늘 이전이어야 합니다'); return; }
+    dlg.close();
+    finishMs(msx.t, msx.m, date, l, { linked: true });
+    renderList();
+    return;
+  }
+  if (msx && !body.trim()) body = msAutoBody(msx.m.name);
   if (!body.trim()) { toast('내용을 입력하세요'); $('#lgBody')?.focus(); return; }
   const kind = composer.kind;
   let l = composer.editId ? S.logById(st.logs, composer.editId) : null;
@@ -580,6 +594,11 @@ function saveLog(f) {
   if (moved.length || nsT) persist();
   persistLogs();
   dlg.close();
+  if (msx) {
+    finishMs(msx.t, msx.m, date, l, { extra: (withN ? ` · 쪽지 ${withN}장 정리됨` : '') + (nsT ? ' · ' + lgNsMsg() : '') });
+    renderList();
+    return;
+  }
   renderList(); renderPanel();
   const lid = l.id;
   requestAnimationFrame(() => { if (!scrollToLog({ id: lid })) flashFeed(lid); });

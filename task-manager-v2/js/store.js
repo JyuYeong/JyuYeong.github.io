@@ -189,7 +189,7 @@ export function createTask(doc, fields = {}) {
     reserve: false, start_time: null, end_time: null, // v2.8.12 예약: 시작일 하루, 시작~종료 시간
     blocked_by: null, review_on: null, review_kind: null,
     day_check: false, marked_days: [],
-    milestones: [], // V5.6: [{ id, name, done: 'YYYY-MM-DD'|null, added, log_id, passed?: 'YYYY-MM-DD'|null }] (passed는 v2.8.25)
+    milestones: [], // V5.6: [{ id, name, done: 'YYYY-MM-DD'|null, added, log_id, passed?: 'YYYY-MM-DD'|null }] (passed는 v2.8.25). 이력 쪽에는 ms: [{ tid, mid, name }] (v2.8.26)
     due_history: [], // V5.8: 마감 변경 이력 [{ at, from, to, why? }] (why: v2.8.13 변경 사유)
     next_step: null, // V7.7: 다음 스텝 { text, set_at } | null (Task당 한 건) → v2.8.13: { id, text, set_at }, steps 중 지정한 줄
     steps: [], // v2.8.13 Next step 목록 [{ id, text, done_at, at, wait? }] (wait: v2.8.22 회신 대기 { since: 'YYYY-MM-DD' })

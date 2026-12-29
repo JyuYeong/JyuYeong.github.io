@@ -5,6 +5,7 @@ import { st, liveTasks, taskById, STATUS_LABEL } from './state.js';
 import { $, esc, ic, stIcon } from './util.js';
 import { renderMd } from './md.js';
 import { dayLabel, scopeBtns, kindBadge, planDoneBtn } from './logs.js';
+import { msBadgeHtml } from './ms.js';
 import { vaultPageHtml, vaultLabelSection } from './vaultui.js';
 import { renderToday, leaveToday } from './today.js';
 import { renderSlips, leaveSlipsPage } from './slips.js';
@@ -59,7 +60,7 @@ function logsFeed(tasks, limit, { labelIds = [], topicIds = [] } = {}) {
     if (l.work_date !== cur) { cur = l.work_date; html += `<div class="tld"><span>${dayLabel(cur)}</span></div>`; }
     const ts = l.task_ids.map(taskById).filter(Boolean);
     const k = S.logKind(l);
-    html += `<article class="tle${k === 'event' ? ' ev' : k === 'plan' ? ` pl${S.planDone(l) ? ' done' : ''}` : ''}" id="flog-${l.id}"><div class="tlm lk2">${kindBadge(l)}${scopeBtns(l)}${ts.map(t => `<button type="button" data-act="open" data-id="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')}<button type="button" class="icbtn xs" data-act="feed-log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div><div class="md">${renderMd(l.body)}</div>${planDoneBtn(l)}</article>`;
+    html += `<article class="tle${k === 'event' ? ' ev' : k === 'plan' ? ` pl${S.planDone(l) ? ' done' : ''}` : ''}" id="flog-${l.id}"><div class="tlm lk2">${kindBadge(l)}${scopeBtns(l)}${ts.map(t => `<button type="button" data-act="open" data-id="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')}<button type="button" class="icbtn xs" data-act="feed-log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div>${msBadgeHtml(l)}<div class="md">${renderMd(l.body)}</div>${planDoneBtn(l)}</article>`;
   }
   return `<div class="tl">${html}</div>${logs.length > shown ? `<p class="hint fmore">최근 ${shown}건 표시 (전체 ${logs.length}건) <button type="button" class="lnk" data-act="feed-more">더 보기</button></p>` : ''}`;
 }

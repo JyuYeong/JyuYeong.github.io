@@ -569,6 +569,10 @@ select.in{appearance:auto}
 .tlm{display:flex;align-items:center;gap:6px;min-height:24px;font-size:11.5px;color:var(--muted)}
 .tlm time{font-variant-numeric:tabular-nums;flex:none}
 .tlm .icbtn{margin-left:auto;color:var(--muted)}
+/* v2.8.26 이 이력으로 끝낸 마일스톤 단계 */
+.tlms{display:flex;flex-direction:column;gap:2px;margin:0 0 4px;font-size:12.5px;color:var(--ms-done)}
+.tlms span{overflow-wrap:anywhere}
+.tlms .ic{width:13px;height:13px;stroke-width:3;margin-right:4px;vertical-align:-2px}
 .lk{display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
 .lk .ic{width:12px;height:12px;flex:none}
 .lk button{border:0;background:var(--soft);color:var(--ink2);border-radius:5px;height:20px;padding:0 6px;font-size:11.5px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1644,3 +1648,17 @@ button.nswt:hover{border-color:var(--line)}
 .tkrow .r2 .tkrep select.in{width:100%}
 .tdsp{margin:2px 0}
 .tdrn select.in{width:auto}
+
+/* ---------- v2.8.26 단계 완료: 이력 새로 쓰기 / 쓴 이력에 연결 ---------- */
+#logForm .msdn{margin:0;overflow-wrap:anywhere}
+#logForm:not(.mslk) .lgmsl{display:none}
+#logForm.mslk>:not(.msk):not(.lgrow):not(.btns){display:none!important}
+.seg button:disabled{opacity:.45}
+.lgmsl .lgpk{max-height:min(300px,40vh)}
+.lgmsl .lgpk button{align-items:flex-start;padding:7px 8px}
+.lgmsl .lgpk button[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ms-done)}
+.lgmsl .lgpk [aria-pressed=true] .rd{border-color:var(--ms-done)}
+.lgmsl .lgpk .rd{margin-top:2px}
+.lgmsl .lgpk .t small{display:block;color:var(--muted);font-size:11.5px}
+.lgmsl .lgpk .t span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lgmsl .hint{margin:6px 0 0}

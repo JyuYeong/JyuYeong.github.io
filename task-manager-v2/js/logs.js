@@ -1,8 +1,9 @@
 // 작업 이력: 상세 패널 타임라인 + 입력·수정 시트
 import * as S from './store.js';
 import { st, liveTasks, taskById } from './state.js';
-import { $, esc, ic, stIcon, openDlg, dlg } from './util.js';
-import { renderMd } from './md.js';
+import { $, esc, ic, stIcon, openDlg, dlg, dlgIs, toast } from './util.js';
+import { renderMd, plainMd } from './md.js';
+import { msBadgeHtml, msTarget, msLogChoices, msLinks } from './ms.js';
 import { lgNsHtml, refreshLgNs, resetLgNs } from './ns.js';
 import { refreshLgSlips } from './slips.js';
 
@@ -52,7 +53,7 @@ function tleHtml(l, t) {
   const link = (scopes ? `<span class="lk">${scopes}</span>` : '') + (others.length ? `<span class="lk">${ic('link')}${others.slice(0, 2).map(o => `<button type="button" data-act="open" data-id="${o.id}" title="${esc(o.title)} (${o.id})">${esc(o.title)}</button>`).join('')}${others.length > 2 ? `<span class="more">+${others.length - 2}</span>` : ''}</span>` : '');
   return `<article class="tle${tleClass(l)}" id="log-${l.id}" title="${esc(stampText(l))}">
       <div class="tlm">${kindBadge(l)}${link}<button type="button" class="icbtn xs" data-act="log-menu" data-id="${l.id}" aria-label="이력 메뉴" aria-haspopup="menu">${ic('dots')}</button></div>
-      <div class="md">${renderMd(l.body)}</div>${planDoneBtn(l)}</article>`;
+      ${msBadgeHtml(l, t.id)}<div class="md">${renderMd(l.body)}</div>${planDoneBtn(l)}</article>`;
 }
 export function timelineHtml(t) {
   const today = S.todayKST();
@@ -103,7 +104,7 @@ export function scrollToLog({ date, id }) {
 }
 
 // ---------- 입력·수정 시트 ----------
-export const composer = { editId: null, taskIds: [], labelIds: [], topicIds: [], preview: false, query: '', kind: 'work', slipIds: [], planId: null };
+export const composer = { editId: null, taskIds: [], labelIds: [], topicIds: [], preview: false, query: '', kind: 'work', slipIds: [], planId: null, ms: null, msMode: 'new', msLog: null };
 export const linkTotal = () => composer.taskIds.length + composer.labelIds.length + composer.topicIds.length;
 const topicName = g => `${S.labelById(st.doc, g.label_id)?.name || ''} › ${g.name}`;
 
@@ -112,7 +113,7 @@ function linkedChipsHtml() {
   const un = (type, id, name) => (x ? `<button type="button" data-act="lg-unlink" data-type="${type}" data-id="${id}" aria-label="${esc(name)} 연결 해제">${ic('x')}</button>` : '');
   return composer.labelIds.map(id => S.labelById(st.doc, id)).filter(Boolean).map(l => `<span class="lkc sc">${dotOf(l)}<span class="t"><small>라벨</small>${esc(l.name)}</span>${un('label', l.id, l.name)}</span>`).join('')
     + composer.topicIds.map(id => S.topicById(st.doc, id)).filter(Boolean).map(g => `<span class="lkc sc">${ic('tag')}<span class="t"><small>주제</small>${esc(topicName(g))}</span>${un('topic', g.id, g.name)}</span>`).join('')
-    + composer.taskIds.map(taskById).filter(Boolean).map(t => `<span class="lkc">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}</span>${un('task', t.id, t.title)}</span>`).join('');
+    + composer.taskIds.map(taskById).filter(Boolean).map(t => `<span class="lkc">${stIcon(S.displayStatus(t))}<span class="t">${esc(t.title)}</span>${composer.ms?.tid === t.id ? '' : un('task', t.id, t.title)}</span>`).join('');
 }
 // 연결할 Task 찾기: 검색어를 띄어 쓴 단어마다 나눠, 모든 단어가 어딘가에 들어 있으면 찾는다 (순서·위치 무관, 공백·대소문자 무시, 한글 초성 가능)
 // 찾는 곳: 제목, Task ID, 메모, 라벨, 주제, 이력 본문. 제목에서 찾은 것을 먼저 보여 준다
@@ -189,6 +190,7 @@ export function refreshCount() {
 
 // target: Task ID 하나, 또는 { taskIds, labelIds, topicIds } (라벨 보기·주제 보기에서 남길 때). 수정이면 이력의 연결을 그대로 쓴다
 // opts (V8 쪽지에서): { body, date, slipIds } — 쪽지를 이어 붙인 초안. 저장하면 그 쪽지들을 "정리됨"으로 표시한다
+// opts (v2.8.26 마일스톤에서): { ms: { tid, mid } } — 단계 완료. 이력을 새로 쓰거나 이미 쓴 이력을 골라 잇는다
 // opts (V8.8 계획에서): { planId, body } — "작업으로 기록". 작업·오늘 날짜로 열고, 저장하면 그 계획을 완료(✓)로 표시한다
 export function openComposer(target, editId = null, opts = {}) {
   const l = editId ? S.logById(st.logs, editId) : null;
@@ -203,19 +205,26 @@ export function openComposer(target, editId = null, opts = {}) {
   composer.slipPick = new Map(); // v2.8.22: 함께 정리할 쪽지를 직접 켜고 끈 것 (쪽지 ID → 켬)
   composer.slipIds = l ? [] : [...(opts.slipIds || [])];
   composer.planId = l ? null : opts.planId || null;
+  const msx = l ? null : msTarget(opts.ms);
+  const msc = msx ? msLogChoices(msx.t) : null;
+  composer.ms = msx ? opts.ms : null;
+  // 오늘 이미 쓴 이력이 있으면 "연결"부터 보여 준다. 그런 이력이 하나뿐이면 골라 둔다
+  composer.msMode = msc?.fresh.length ? 'link' : 'new';
+  composer.msLog = msc?.fresh.length === 1 ? msc.fresh[0].id : null;
   const today = S.todayKST();
   const nSlip = composer.slipIds.length;
   const date0 = l ? l.work_date : opts.date && opts.date <= today ? opts.date : S.workToday();
   const plan = composer.planId ? S.logById(st.logs, composer.planId) : null;
   // V8.2: PC 쪽지 화면에서는 오른쪽에 붙여 열어 쪽지를 보면서 쓴다
   const dock = st.ui.page.kind === 'slips' && innerWidth >= 1000;
-  openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : plan ? '계획 → 작업으로 기록' : '이력 추가', `<form id="logForm" autocomplete="off">
-    <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}"${plan && v !== 'work' ? ' disabled' : ''}>${lb}</button>`).join('')}</div>
+  openDlg('log', l ? '이력 수정' : nSlip ? `이력 추가 · 쪽지 ${nSlip}장` : plan ? '계획 → 작업으로 기록' : msx ? '단계 완료' : '이력 추가', `<form id="logForm" autocomplete="off">
+    ${msx ? msPartHtml(msx, msc.list) : ''}
+    <div class="seg xs lgkind" role="group" aria-label="이력 종류">${Object.entries(S.LOG_KINDS).map(([v, lb]) => `<button type="button" data-act="lg-kind" data-v="${v}" aria-pressed="${composer.kind === v}"${(plan && v !== 'work') || (msx && v === 'plan') ? ' disabled' : ''}>${lb}</button>`).join('')}</div>
     <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${DATE_LBL[composer.kind]}</label><input class="in xs" type="date" id="lgDate" name="work_date" value="${date0}" required><button type="button" class="btn xs" id="lgDayTg" data-act="lg-day" hidden></button><span class="lgnote" id="lgDateNote"></span></div>
     <div class="fsec"><span class="fl">연결 대상</span><div class="lktasks" id="lgLinked">${linkedChipsHtml()}</div>
       <input class="in xs" type="search" id="lgSearch" placeholder="라벨·주제·Task 더 연결 (기억나는 단어 아무거나)" aria-label="연결할 라벨·주제·Task 검색"><div class="lgsug" id="lgSug"></div></div>
     ${mdBarHtml()}
-    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, ==하이라이트==, - 글머리)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
+    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="${msx ? '비워 두면 “단계 완료”만 남습니다. ' : ''}요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, ==하이라이트==, - 글머리)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
     <div class="md mdprev" id="lgPrev" hidden></div>
     ${lgNsHtml()}
     <div class="fsec lgsl" id="lgSlRow" hidden></div>
@@ -223,16 +232,59 @@ export function openComposer(target, editId = null, opts = {}) {
     ${plan ? `<p class="hint">${esc(dayLabel(plan.work_date))} 계획을 작업으로 남깁니다. 내용을 고쳐 저장하면 이 작업 이력만 남고 원래 계획은 지워집니다.</p>` : ''}
     ${nSlip ? `<p class="hint">쪽지 ${nSlip}장을 이어 붙인 초안입니다. 다듬어서 저장하면 쪽지는 “정리됨”으로 표시됩니다. 가린 부분은 [가림]으로 바꿨습니다.</p>` : ''}
     <p class="hint">이력은 암호화되지 않습니다. 계정·고객사 네트워크 상세 같은 민감 정보는 넣지 마세요. <span class="cnt2" id="lgCount">0자</span></p>
-    <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : '추가'}</button></div>
+    <div class="btns"><button type="button" class="btn" data-act="close-dlg">취소</button><button type="submit" class="btn primary">${l ? '저장' : msx ? '완료' : '추가'}</button></div>
   </form>`, { dock });
   setKind(composer.kind, { keepDate: true }); refreshCount();
   resetLgNs(); refreshLgNs(composer.taskIds);
   const ta = $('#lgBody');
+  if (msx) setMsMode(composer.msMode);
+  if (composer.ms && composer.msMode === 'link') return;
   ta.focus();
   if (nSlip) { ta.setSelectionRange(0, 0); ta.scrollTop = 0; ta.rows = 12; }
   else ta.setSelectionRange(ta.value.length, ta.value.length);
   fitLogBody();
 }
+
+// ---------- 마일스톤 단계 완료 (v2.8.26) ----------
+// 단계를 완료할 때 이력 창을 그대로 쓴다. 위에 단계 이름과 "이력 새로 쓰기 / 쓴 이력에 연결"
+export function openMsComposer(t, m) {
+  // 쪽지 옆에 붙여 쓰던 이력이 있으면 덮어쓰지 않는다
+  if (dlgIs('log') && $('#lgBody')?.value.trim()) { toast('작성 중인 이력을 먼저 저장하거나 닫으세요'); return; }
+  openComposer(t.id, null, { ms: { tid: t.id, mid: m.id } });
+}
+function msPartHtml({ t, m }, list) {
+  const rows = list.map(l => {
+    const tx = plainMd(l.body).replace(/\s+/g, ' ').trim(), on = msLinks(l).filter(x => x.tid === t.id).length;
+    return `<button type="button" data-act="lgms-pick" data-id="${l.id}" aria-pressed="false"><i class="rd" aria-hidden="true"></i><span class="t"><small>${dayLabel(l.work_date)}${S.logKind(l) === 'event' ? ' · 이벤트' : ''}${on ? ` · 단계 ${on}개 연결됨` : ''}</small><span>${esc(tx.slice(0, 160)) || '(내용 없음)'}</span></span></button>`;
+  }).join('');
+  return `<p class="msdn msk">${ic('check')}<b>${esc(m.name)}</b></p>
+    <div class="seg xs msk" role="group" aria-label="이력 남기는 방법"><button type="button" data-act="lgms-mode" data-v="new">이력 새로 쓰기</button><button type="button" data-act="lgms-mode" data-v="link"${list.length ? '' : ' disabled title="이 Task에 쓴 이력이 없습니다"'}>쓴 이력에 연결</button></div>
+    <div class="msk lgmsl" id="lgMsList"><div class="lgpk" role="group" aria-label="연결할 이력">${rows}</div>
+      <p class="hint">이력을 새로 만들지 않고, 고른 이력에 이 단계를 완료했다고 표시합니다.<span id="lgMsLose" hidden> 새로 쓰던 내용은 저장되지 않습니다.</span></p></div>`;
+}
+function syncMsPick() {
+  dlg.querySelectorAll('[data-act="lgms-pick"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === composer.msLog)));
+}
+function setMsMode(v) {
+  const f = $('#logForm'), link = v === 'link';
+  if (!f || !composer.ms) return;
+  composer.msMode = link ? 'link' : 'new';
+  f.classList.toggle('mslk', link);
+  dlg.querySelectorAll('[data-act="lgms-mode"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === composer.msMode)));
+  $('#lgMsLose').hidden = !$('#lgBody').value.trim();
+  // 완료일: 연결이면 고른 이력의 날짜, 새로 쓰면 오늘
+  const picked = link && composer.msLog ? S.logById(st.logs, composer.msLog) : null;
+  $('#lgDate').value = picked ? picked.work_date : S.workToday();
+  syncMsPick(); refreshDateNote();
+  if (!link) fitLogBody();
+}
+dlg.addEventListener('click', e => {
+  const b = e.target.closest('[data-act^="lgms-"]');
+  if (!b || b.disabled) return;
+  if (b.dataset.act === 'lgms-mode') { if (b.dataset.v !== composer.msMode) { setMsMode(b.dataset.v); if (b.dataset.v === 'new') $('#lgBody').focus(); } return; }
+  composer.msLog = b.dataset.id;
+  setMsMode('link');
+});
 
 // v2.8.10: PC(마우스)에서는 본문 칸이 내용만큼 늘어나다가, 창이 화면 끝에 닿으면 그때부터 칸 안에서 스크롤한다.
 // 휴대폰·폴드(터치)는 지금처럼 고정 높이(키보드가 화면을 덮으므로 늘어나면 오히려 불편)
@@ -297,7 +349,7 @@ const DATE_LBL = { work: '작업일', event: '이벤트 날짜', plan: '목표�
 export function setKind(v, { keepDate = false } = {}) {
   composer.kind = v === 'event' || v === 'plan' ? v : 'work';
   document.querySelectorAll('[data-act="lg-kind"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === composer.kind)));
-  const lbl = $('#lgDateLbl'); if (lbl) lbl.textContent = DATE_LBL[composer.kind];
+  const lbl = $('#lgDateLbl'); if (lbl) lbl.textContent = composer.ms ? '완료일' : DATE_LBL[composer.kind];
   const inp = $('#lgDate');
   if (inp) {
     const today = S.todayKST();
