@@ -7,7 +7,7 @@ import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, STATUS_LA
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml, dueTxt } from './render.js';
 import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
-import { applyLgNs, lgNsMsg } from './ns.js';
+import { applyLgNs, lgNsMsg, finSnap, finishChecks, dropTaskChecks, restoreChecks } from './ns.js';
 import { finishMs, msTarget, msAutoBody } from './ms.js';
 import { dashOpen, feedMore } from './views.js';
 import { openHome } from './today.js';
@@ -84,13 +84,15 @@ function updateTickerRow(k) {
 
 // ---------- Task 변경 ----------
 const REVIEW_DAYS = 7;
+let delChecks = null; // 마지막으로 지운 Task와 함께 뺀 오늘 할 일 항목 (실행 취소용)
 function setStatus(t, v) {
-  const was = t.status;
+  const was = t.status, snap = finSnap(t);
   t.status = v;
   t.completed_at = v === 'done' ? now() : null;
   // 확인 대기로 들어갈 때 판단일 기본 1주 뒤(지울 수 있음), 나가면 판단일을 지운다
   if (v === 'review' && was !== 'review') { t.review_on = S.addDays(S.todayKST(), REVIEW_DAYS); t.review_kind = 'confirm'; }
   if (v !== 'review') { t.review_on = null; t.review_kind = null; }
+  finishChecks(t, snap); // v2.8.29: 완료·취소면 연결된 오늘 할 일도 뺀다
   touch(t);
   if (st.ui.selectedId === t.id) renderPanel();
   else if (v === 'review' && was !== 'review') toast(`확인 대기 · ${+t.review_on.slice(5, 7)}/${+t.review_on.slice(8)}에 다시 판단`, { act: 'open', id: t.id, label: '판단일 바꾸기' });
@@ -267,15 +269,16 @@ document.addEventListener('click', async e => {
     case 'delete': {
       if (!t) break;
       t.deleted_at = now(); t.updated_at = t.deleted_at;
+      delChecks = { id: t.id, ids: dropTaskChecks(t) }; // v2.8.29: 연결된 오늘 할 일도 함께
       persist();
       if (st.ui.selectedId === id) st.ui.selectedId = null;
       renderAll();
-      toast('삭제했습니다', { act: 'undo', id, label: '실행 취소' });
+      toast(`삭제했습니다${delChecks.ids.length ? ` · 오늘 할 일 ${delChecks.ids.length}개도 함께 뺐습니다` : ''}`, { act: 'undo', id, label: '실행 취소' });
       break;
     }
     case 'undo': {
       const d = doc().tasks.find(x => x.id === id);
-      if (d) { d.deleted_at = null; d.updated_at = now(); persist(); renderAll(); }
+      if (d) { d.deleted_at = null; d.updated_at = now(); if (delChecks?.id === id) restoreChecks(delChecks.ids); delChecks = null; persist(); renderAll(); }
       $('#toast').hidden = true;
       break;
     }

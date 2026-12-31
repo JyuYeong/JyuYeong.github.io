@@ -9,10 +9,13 @@
 //   (그날 오늘 할 일에 올라오고, 완료하면 이 줄도 완료 = 답을 받음. 답이 없으면 "더 기다리기"로 날짜만 미룬다)
 // v2.8.24: 반대 방향 — 오늘 할 일에서 Task를 연결하면 이 목록에 줄을 만들어 잇는다(relinkStep). 그렇게 생긴 줄은 항목에 step_auto를 남긴다
 // v2.8.25: 작업 이력 창에서 남은 줄을 골라 바로 지정한다(완료와 함께도). 이력 창에서는 줄 글을 고치지 않는다
+// v2.8.29: 완료·삭제를 양쪽으로 잇는다 — 줄을 완료·완료 취소하면 오늘 할 일 항목도, 줄을 지우면 오늘 할 일에서도 뺀다(실행 취소 가능).
+//   Task를 완료·취소·삭제하면 연결된 남은 항목을 오늘 할 일에서 뺀다. 주기 관리 항목은 지우지 않는다
 import * as S from './store.js';
 import { st, selTask, taskById, persist } from './state.js';
 import { $, esc, ic, toast, openMenu, openDlg, dlg } from './util.js';
 import { touch, renderPanel, renderSide, renderList } from './render.js';
+import { applyDone } from './today.js';
 
 export const NS_MAX = 50;
 const newId = () => 'N' + Math.random().toString(36).slice(2, 8);
@@ -91,7 +94,7 @@ function reorder(t, ids) {
 export function schedOf(t, s) {
   if (!t || !s || !st.doc) return null;
   const live = S.liveChecks(st.doc).filter(c => !c.done_at && c.task_id === t.id);
-  const c = live.find(x => x.step_id === s.id) || live.find(x => !x.step_id && x.title === s.text);
+  const c = live.find(x => x.step_id === s.id) || live.find(x => !x.step_id && !x.rep && x.title === s.text);
   if (c && !c.step_id) c.step_id = s.id;
   return c || null;
 }
@@ -274,6 +277,65 @@ export function syncStepFromCheck(c, done) {
   return t;
 }
 
+// ---------- Next step·Task에서 오늘 할 일로 (v2.8.29) ----------
+const linkedOpen = (t, s) => { schedOf(t, s); return S.liveChecks(st.doc).filter(c => !c.done_at && c.task_id === t.id && c.step_id === s.id); };
+// 줄을 완료한 뒤 부른다. 이어진 오늘 할 일 항목(Keep·기간 안에 포함)도 완료한다
+function checkDown(t, s, opts) {
+  const r = linkedOpen(t, s).map(c => applyDone(c, true, opts));
+  return { n: r.length, msg: r.map(x => x.msg).filter(Boolean).join(' · ') };
+}
+// 줄의 완료를 취소한 뒤 부른다. 오늘 완료한 항목만 되돌리고 지난 날의 기록은 그대로 둔다
+function uncheckDown(t, s) {
+  const c = S.liveChecks(st.doc).filter(x => x.done_at && x.done_day === S.workToday() && x.task_id === t.id && x.step_id === s.id)
+    .sort((a, b) => (a.done_at < b.done_at ? 1 : -1))[0];
+  if (c) applyDone(c, false);
+  return !!c;
+}
+const dropChecks = cs => { const ts = new Date().toISOString(); for (const c of cs) c.deleted_at = c.updated_at = ts; return cs.map(c => c.id); };
+export function restoreChecks(ids) {
+  const ts = new Date().toISOString();
+  for (const c of st.doc.checks) if (ids.includes(c.id) && c.deleted_at) { c.deleted_at = null; c.updated_at = ts; }
+}
+// Task를 완료·취소·삭제할 때: 연결된 남은 항목을 뺀다. 했는지는 알 수 없으므로 완료로 남기지 않는다. 뺀 항목 ID를 돌려준다
+export const dropTaskChecks = t => dropChecks(S.liveChecks(st.doc).filter(c => !c.done_at && !c.rep && c.task_id === t.id));
+// 실행 취소용. 동기화로 객체가 바뀔 수 있어 ID로 기억한다
+let undoDel = null, undoFin = null;
+export const finSnap = t => ({ status: t.status, completed_at: t.completed_at, review_on: t.review_on, review_kind: t.review_kind, next_step: t.next_step ? { ...t.next_step } : null });
+// 완료·취소로 바꾼 뒤 부른다. snap: 바꾸기 전 finSnap. 뺀 개수를 돌려주고, 있으면 알린다
+export function finishChecks(t, snap) {
+  if (!S.isFin(t)) return 0;
+  const ids = dropTaskChecks(t);
+  if (!ids.length) return 0;
+  undoFin = { tid: t.id, snap, ids };
+  toast(`${t.status === 'done' ? 'Task를 완료했습니다' : 'Task를 취소했습니다'} · 오늘 할 일 ${ids.length}개를 함께 뺐습니다`, { act: 'nsu-fin', id: t.id, label: '실행 취소' });
+  return ids.length;
+}
+function removeRow(t, s) {
+  const i = stepsOf(t).indexOf(s), pinned = isPin(t, s) ? { ...t.next_step } : null, cs = linkedOpen(t, s);
+  // 주기 관리로 바꾼 항목은 연결만 푼다
+  for (const c of cs.filter(x => x.rep)) { delete c.step_id; delete c.step_auto; c.updated_at = new Date().toISOString(); }
+  const ids = dropChecks(cs.filter(x => !x.rep));
+  undoDel = { tid: t.id, step: { ...s }, i, pinned, ids };
+  remove(t, s); save(t);
+  toast(ids.length ? '삭제했습니다 · 오늘 할 일에서도 뺐습니다' : '삭제했습니다', { act: 'nsu-del', id: t.id, label: '실행 취소' });
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act^="nsu-"]');
+  if (!el) return;
+  $('#toast').hidden = true;
+  const u = el.dataset.act === 'nsu-del' ? undoDel : undoFin, t = u && taskById(u.tid);
+  undoDel = undoFin = null;
+  if (!t) return;
+  restoreChecks(u.ids);
+  if (u.snap) Object.assign(t, u.snap);
+  else if (!stepById(t, u.step.id)) {
+    stepsOf(t).splice(u.i, 0, u.step);
+    if (u.pinned && !nsOf(t)) t.next_step = u.pinned;
+  }
+  touch(t);
+  if (st.ui.selectedId === t.id) renderPanel();
+});
+
 // ---------- 오늘 할 일에서 Task를 연결했을 때 (v2.8.24) ----------
 // 항목의 task_id를 바꾼 뒤 today.js가 부른다. from: 바꾸기 전 Task ID(새 항목이면 null)
 // - 앞 Task: 연결하면서 생긴 줄(step_auto)은 거두고, 직접 적었거나 원래 있던 줄은 남긴다
@@ -398,7 +460,7 @@ function rowMenu(anchor, t, s) {
     { label: schedOf(t, s) ? '오늘 할 일 날짜 바꾸기…' : '오늘 할 일로…', icon: ic('today'), onPick: () => schedDialog(t, s) },
     { label: isWaiting(s) ? '회신 대기 바꾸기…' : '회신 대기로…', icon: ic('wait'), onPick: () => waitDialog(t, s) },
     { label: '맨 위로', icon: ic('top'), disabled: first, onPick: () => { const ids = openSteps(t).map(x => x.id); ids.splice(ids.indexOf(s.id), 1); ids.unshift(s.id); reorder(t, ids); save(t); } },
-    { label: '삭제', icon: ic('trash'), onPick: () => { remove(t, s); save(t); } },
+    { label: '삭제', icon: ic('trash'), onPick: () => removeRow(t, s) },
   ]);
 }
 
@@ -410,9 +472,16 @@ document.addEventListener('click', e => {
   const s = el.dataset.sid ? stepById(t, el.dataset.sid) : null;
   switch (el.dataset.act) {
     case 'ns-ed': if (s) { editFor = t.id; editId = s.id; refreshSec('#nsEd'); } break;
-    case 'ns-ck': if (s) { const p = isPin(t, s); check(t, s); save(t); toast(p ? '완료 · Next step 지정이 풀렸습니다' : '완료했습니다'); } break;
-    case 'ns-unck': if (s) { uncheck(t, s); save(t); } break;
-    case 'ns-del': if (s) { remove(t, s); save(t); } break;
+    case 'ns-ck': if (s) {
+      const p = isPin(t, s);
+      check(t, s);
+      const r = checkDown(t, s);
+      save(t);
+      if (r.n) renderPanel(); // 날짜별 체크·상태도 바뀔 수 있다
+      toast([p ? '완료 · Next step 지정이 풀렸습니다' : '완료했습니다', r.n ? '오늘 할 일도 완료' : '', r.msg].filter(Boolean).join(' · '));
+    } break;
+    case 'ns-unck': if (s) { uncheck(t, s); const r = uncheckDown(t, s); save(t); if (r) { renderPanel(); toast('오늘 할 일도 완료를 취소했습니다'); } } break;
+    case 'ns-del': if (s) removeRow(t, s); break;
     case 'ns-wait': if (s) waitDialog(t, s); break;
     case 'ns-menu': if (s) rowMenu(el, t, s); break;
     case 'ns-fold': doneOpen = !doneOpen; refreshSec('[data-act="ns-fold"]'); break;
@@ -565,7 +634,10 @@ export function applyLgNs() {
   const p = lgPlan();
   if (!p) return null;
   const { t, cur, done, next, text } = p, w = !!$('#lgNsWait')?.checked, msg = [];
-  if (done && !cur.done_at) { check(t, cur); msg.push('Next step 완료'); }
+  if (done && !cur.done_at) {
+    check(t, cur); msg.push('Next step 완료');
+    if (checkDown(t, cur, { mark: false }).n) { msg.push('오늘 할 일도 완료'); renderSide(); }
+  }
   let x = p.target;
   if (text) { addSteps(t, [text]); x = openSteps(t).at(-1); }
   if (x && (text || next) && !isPin(t, x)) {

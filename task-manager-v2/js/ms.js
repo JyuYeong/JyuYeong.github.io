@@ -6,6 +6,7 @@ import { st, persistLogs, selTask, liveTasks, taskById } from './state.js';
 import { $, esc, ic, toast, dlg, openDlg, armed } from './util.js';
 import { touch, renderPanel } from './render.js';
 import { openMsComposer } from './logs.js';
+import { finSnap, finishChecks } from './ns.js';
 
 const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.todayKST().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
 const newId = () => 'M' + Math.random().toString(36).slice(2, 8);
@@ -182,8 +183,13 @@ document.addEventListener('click', e => {
   const act = el.dataset.act;
   if (act === 'ms-finish') {
     const t = taskById(el.dataset.id);
-    if (t && !S.isFin(t)) { t.status = 'done'; t.completed_at = new Date().toISOString(); touch(t); renderPanel(); toast('Task를 완료했습니다'); }
     $('#toast').hidden = true;
+    if (t && !S.isFin(t)) {
+      const snap = finSnap(t);
+      t.status = 'done'; t.completed_at = new Date().toISOString();
+      if (!finishChecks(t, snap)) toast('Task를 완료했습니다'); // v2.8.29
+      touch(t); renderPanel();
+    }
     return;
   }
   if (act === 'ms-import-from') {

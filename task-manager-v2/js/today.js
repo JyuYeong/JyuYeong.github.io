@@ -4,6 +4,7 @@
 // v2.8.22: '오늘'은 07시에 넘어간다(S.workToday). 회신 대기 중인 Next step 줄이면 며칠째 기다리는지와 "더 기다리기"
 // v2.8.23: 주기 관리에 "기간 안에 한 번"(매주 목~일, 매월 11~15일). 시작일이 공휴일이면 직전 근무일에 올라온다
 // v2.8.24: Task를 연결하면 그 Task의 Next step에도 줄을 만들어 잇는다
+// v2.8.29: 완료·완료 취소의 데이터 처리(applyDone)를 떼어 Next step에서 체크할 때도 같이 쓴다
 // 데이터는 core 문서의 checks (store.js). 화면은 #page에 그리되, 입력칸은 다시 그려도 지워지지 않도록 뼈대를 유지한다
 import * as S from './store.js';
 import { st, taskById, persist } from './state.js';
@@ -317,28 +318,31 @@ document.addEventListener('paste', e => {
 
 // ---------- 완료 · 날짜별 체크 연동 ----------
 // 연결 Task가 있으면 완료할 때 그 Task의 오늘 날짜별 체크를 찍는다 (대기 → 진행 중). 작업 이력은 남기지 않는다
-function setDone(c, on) {
+// 데이터만 바꾼다(그리기·저장은 부른 쪽에서). mark: 날짜별 체크를 찍을지 (작업 이력 창에서는 이력이 대신하므로 찍지 않는다)
+// 돌려주는 값: { msg, undo, tasks: 바뀐 Task들 }
+export function applyDone(c, on, { mark = true } = {}) {
   const today = S.workToday();
   const t = c.task_id ? taskById(c.task_id) : null;
+  const tasks = new Set();
   let msg = '', undo;
   if (on) {
     Object.assign(c, { done_at: now(), done_day: today, marked: false });
-    if (t && !S.isWorked(t, today)) {
+    if (mark && t && !S.isWorked(t, today)) {
       S.toggleMarked(t, today); c.marked = true;
       if (t.status === 'todo') { t.status = 'in_progress'; t.completed_at = null; msg = `“${t.title}” 상태를 “진행 중”으로 바꿨습니다`; }
-      touch(t);
+      tasks.add(t);
     }
   } else {
     // 이 항목이 찍은 점은, 같은 날 같은 Task로 끝낸 다른 항목이 없을 때만 지운다
     if (t && c.marked && c.done_day && t.marked_days.includes(c.done_day)) {
       const other = S.liveChecks(doc()).some(x => x.id !== c.id && x.task_id === t.id && x.done_day === c.done_day && x.done_at);
-      if (!other) { S.toggleMarked(t, c.done_day); touch(t); }
+      if (!other) { S.toggleMarked(t, c.done_day); tasks.add(t); }
     }
     Object.assign(c, { done_at: null, done_day: null, marked: false });
   }
   // v2.8.14: Next step 줄에서 보낸 항목이면 그 줄도 완료·완료 취소
   const ts = syncStepFromCheck(c, on);
-  if (ts) { touch(ts); if (st.ui.selectedId === ts.id && ts !== t) renderPanel(); }
+  if (ts) tasks.add(ts);
   // v2.8.20: 반복이면 다음 항목을 바로 Keep에 (완료 취소면 거둔다)
   if (on && c.rep) {
     const n = S.spawnRep(doc(), c);
@@ -350,6 +354,12 @@ function setDone(c, on) {
     }
   } else if (!on) S.unspawnRep(doc(), c);
   c.updated_at = now();
+  return { msg, undo, tasks: [...tasks] };
+}
+function setDone(c, on) {
+  const { msg, undo, tasks } = applyDone(c, on);
+  const t = c.task_id ? taskById(c.task_id) : null;
+  tasks.forEach(touch);
   persist(); refresh();
   if (t && st.ui.selectedId === t.id) renderPanel();
   if (msg) toast(msg, undo);
