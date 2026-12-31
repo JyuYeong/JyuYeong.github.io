@@ -5,7 +5,9 @@ import { $, esc, ic, stIcon, openDlg, dlg, dlgIs, toast } from './util.js';
 import { renderMd, plainMd } from './md.js';
 import { msBadgeHtml, msTarget, msLogChoices, msLinks } from './ms.js';
 import { lgNsHtml, refreshLgNs, resetLgNs } from './ns.js';
-import { refreshLgSlips } from './slips.js';
+import { refreshLgSlips, releaseEditor, BAR_MEMO } from './slips.js';
+import * as Ed from './sliped.js';
+import { renderList } from './render.js';
 
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const kstTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -179,7 +181,7 @@ export function refreshDateNote() {
   const late = composer.taskIds.map(taskById).filter(t => t && S.dueOf(t) && d > S.dueOf(t));
   note.textContent = late.length ? `마감 이후 ${composer.kind === 'event' ? '이벤트' : '작업'}입니다 (${late.map(t => `${t.title} +${S.dayDiff(S.dueOf(t), d)}일`).join(', ')})` : '';
 }
-export function refreshCount() {
+function refreshCount() {
   const ta = $('#lgBody'), c = $('#lgCount');
   if (!ta || !c) return;
   const n = ta.value.length;
@@ -200,7 +202,6 @@ export function openComposer(target, editId = null, opts = {}) {
   composer.taskIds = l ? l.task_ids.filter(id => taskById(id)) : [...(tg.taskIds || [])];
   composer.labelIds = l ? (l.label_ids || []).filter(id => S.labelById(st.doc, id)) : [...(tg.labelIds || [])];
   composer.topicIds = l ? (l.topic_ids || []).filter(id => S.topicById(st.doc, id)) : [...(tg.topicIds || [])];
-  composer.preview = false;
   composer.query = '';
   composer.kind = l ? S.logKind(l) : opts.kind || 'work';
   composer.flow = l ? null : opts.flow || null;
@@ -225,9 +226,9 @@ export function openComposer(target, editId = null, opts = {}) {
     <div class="lgrow"><label class="fl" for="lgDate" id="lgDateLbl">${DATE_LBL[composer.kind]}</label><input class="in xs" type="date" id="lgDate" name="work_date" value="${date0}" required><button type="button" class="btn xs" id="lgDayTg" data-act="lg-day" hidden></button><span class="lgnote" id="lgDateNote"></span></div>
     <div class="fsec"><span class="fl">연결 대상</span><div class="lktasks" id="lgLinked">${linkedChipsHtml()}</div>
       <input class="in xs" type="search" id="lgSearch" placeholder="라벨·주제·Task 더 연결 (기억나는 단어 아무거나)" aria-label="연결할 라벨·주제·Task 검색"><div class="lgsug" id="lgSug"></div></div>
-    ${mdBarHtml()}
-    <textarea class="in mdin" id="lgBody" name="body" rows="7" placeholder="${msx ? '비워 두면 “단계 완료”만 남습니다. ' : ''}요점만 짧게. 마크다운 사용 가능 (## 제목, **굵게**, ==하이라이트==, - 글머리)">${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
-    <div class="md mdprev" id="lgPrev" hidden></div>
+    <div class="sled lged" id="lgEd" aria-label="이력 내용" data-ph="${msx ? '비워 두면 “단계 완료”만 남습니다' : '요점만 짧게'}"></div>
+    <div class="slbar" id="lgBar" role="toolbar" aria-label="서식">${BAR_MEMO}</div>
+    <textarea id="lgBody" name="body" hidden>\n${l ? esc(l.body) : esc(opts.body ?? (plan ? plan.body : ''))}</textarea>
     ${lgNsHtml()}
     <div class="fsec lgsl" id="lgSlRow" hidden></div>
     ${l ? `<p class="hint">${esc(stampText(l))}</p>` : ''}
@@ -238,12 +239,10 @@ export function openComposer(target, editId = null, opts = {}) {
   </form>`, { dock });
   setKind(composer.kind, { keepDate: true }); refreshCount();
   resetLgNs(); refreshLgNs(composer.taskIds);
-  const ta = $('#lgBody');
+  mountLog();
   if (msx) setMsMode(composer.msMode);
   if (composer.ms && composer.msMode === 'link') return;
-  ta.focus();
-  if (nSlip) { ta.setSelectionRange(0, 0); ta.scrollTop = 0; ta.rows = 12; }
-  else ta.setSelectionRange(ta.value.length, ta.value.length);
+  if (nSlip) Ed.activate(0, 'start'); else focusLogBody();
   fitLogBody();
 }
 
@@ -283,69 +282,73 @@ function setMsMode(v) {
 dlg.addEventListener('click', e => {
   const b = e.target.closest('[data-act^="lgms-"]');
   if (!b || b.disabled) return;
-  if (b.dataset.act === 'lgms-mode') { if (b.dataset.v !== composer.msMode) { setMsMode(b.dataset.v); if (b.dataset.v === 'new') $('#lgBody').focus(); } return; }
+  if (b.dataset.act === 'lgms-mode') { if (b.dataset.v !== composer.msMode) { setMsMode(b.dataset.v); if (b.dataset.v === 'new') focusLogBody(); } return; }
   composer.msLog = b.dataset.id;
   setMsMode('link');
 });
 
+// ---------- 본문 편집기 (v2.8.31) ----------
+// 쪽지와 같은 편집기(sliped.js)를 쓴다. 편집기는 한 번에 한 곳에만 붙으므로 본문의 원본은 숨긴 #lgBody에 두고, 글이 바뀔 때마다 옮겨 적는다
+// → 편집기를 쪽지에 넘겼거나 다른 창이 열려 접혀 있어도(util.js stash) 내용이 남고, 저장·글자 수는 #lgBody만 보면 된다
+const logMounted = () => Ed.ed.owner === 'log' && !!Ed.ed.host && Ed.ed.host === $('#lgEd');
+const paintLogView = () => { const h = $('#lgEd'); if (h) h.innerHTML = $('#lgBody').value ? Ed.renderHtml($('#lgBody').value) : `<span class="ph0">${esc(h.dataset.ph)}</span>`; };
+function mountLog() {
+  const host = $('#lgEd');
+  if (!host || logMounted()) return;
+  releaseEditor();
+  Ed.mount(host, { id: 'log', body: $('#lgBody').value }, { owner: 'log', blind: false, ph: host.dataset.ph, onRelease: releaseLog,
+    onEdit: () => { const ta = $('#lgBody'); if (!ta || !logMounted()) return; ta.value = Ed.body(); refreshCount(); queueFit(); } });
+}
+// 내려놓는다. quiet: 다른 곳이 바로 가져가는 중(쪽지 화면을 다시 그리지 않음)
+function releaseLog({ quiet = false } = {}) {
+  if (Ed.ed.owner !== 'log') return;
+  const live = logMounted();
+  Ed.unmount();
+  if (live) { paintLogView(); fitLogBody(); }
+  if (!quiet && st.ui.page.kind === 'slips') renderList();
+}
+// 서식 버튼·본문을 눌렀는데 쪽지가 편집기를 쓰고 있으면 가져온다
+export function takeLogEditor() { if (logMounted()) return; mountLog(); if (st.ui.page.kind === 'slips') renderList(); }
+export function focusLogBody() { if (!$('#lgEd')) return; takeLogEditor(); Ed.activate(Ed.lineCount() - 1, 'end'); }
+document.addEventListener('click', e => {
+  const host = e.target.closest?.('#lgEd');
+  if (!host || logMounted() || e.target.closest('a')) return;
+  e.stopPropagation();
+  takeLogEditor();
+  Ed.clickAt(e.clientX, e.clientY);
+}, true);
+// 창이 닫히면 내려놓는다 (쪽지 화면이면 쪽지 편집기를 다시 붙인다)
+dlg.addEventListener('close', () => { if (Ed.ed.owner === 'log' && !dlg.open) releaseLog(); });
+// 접혀 있던 창이 다시 펴지면(util.js) 읽기 모양으로 그려 둔다. 누르면 이어 쓴다
+dlg.addEventListener('unstash', () => { if (!dlgIs('log')) return; if (Ed.ed.owner === 'log') Ed.unmount(); paintLogView(); fitLogBody(); if (st.ui.page.kind === 'slips') renderList(); });
+
 // v2.8.10: PC(마우스)에서는 본문 칸이 내용만큼 늘어나다가, 창이 화면 끝에 닿으면 그때부터 칸 안에서 스크롤한다.
-// 휴대폰·폴드(터치)는 지금처럼 고정 높이(키보드가 화면을 덮으므로 늘어나면 오히려 불편)
+// 휴대폰·폴드(터치)는 내용만큼 늘어나고 창 전체가 스크롤된다 (v2.8.31)
 const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+let fitRaf = 0;
+const queueFit = () => { if (!fitRaf) fitRaf = requestAnimationFrame(() => { fitRaf = 0; fitLogBody(); }); };
 export function fitLogBody() {
-  const ta = $('#lgBody');
-  if (!ta) return;
-  if (!finePointer.matches) { ta.classList.remove('grow'); ta.style.height = ''; return; }
-  ta.classList.add('grow');
-  if (ta.hidden) return;
-  const box = ta.closest('dialog'), b = ta.closest('.dlg-b');
-  if (!box) return;
-  const keep = [box.scrollTop, b ? b.scrollTop : 0, ta.scrollTop];
-  const atEnd = ta.selectionEnd === ta.value.length;
-  ta.style.height = 'auto';
-  const full = ta.scrollHeight + (ta.offsetHeight - ta.clientHeight);
-  ta.style.height = `${full}px`;
+  const el = $('#lgEd');
+  if (!el) return;
+  el.classList.toggle('lgfit', finePointer.matches);
+  if (!finePointer.matches) { el.style.height = ''; return; }
+  const box = el.closest('dialog'), b = el.closest('.dlg-b');
+  if (!box || !el.offsetParent) return;
+  const keep = [box.scrollTop, b ? b.scrollTop : 0, el.scrollTop];
+  el.style.height = 'auto';
+  const full = el.offsetHeight;
   // 창(또는 오른쪽에 붙인 창의 본문)이 넘친 만큼만 줄인다. 최소 높이는 CSS min-height가 지킨다
   const over = Math.max(box.scrollHeight - box.clientHeight, b ? b.scrollHeight - b.clientHeight : 0);
-  if (over > 0) ta.style.height = `${Math.max(0, full - over)}px`;
+  if (over > 0) el.style.height = `${Math.max(0, full - over)}px`;
   box.scrollTop = keep[0]; if (b) b.scrollTop = keep[1];
-  ta.scrollTop = atEnd ? ta.scrollHeight : keep[2];
+  el.scrollTop = keep[2];
+  // 쓰는 줄이 칸 밖이면 보이게
+  const ta = logMounted() ? Ed.ed.ta : null;
+  if (ta) { const r = ta.getBoundingClientRect(), h = el.getBoundingClientRect(); if (r.bottom > h.bottom - 8) el.scrollTop += r.bottom - h.bottom + 8; else if (r.top < h.top + 4) el.scrollTop -= h.top + 4 - r.top; }
 }
 finePointer.addEventListener?.('change', fitLogBody);
 addEventListener('resize', fitLogBody);
 
-// 서식 도구 막대 (작업 이력 창·보안메모 창 공용). 지금 열린 창의 textarea.mdin / .mdprev에 적용한다
-// v2.8.19: 쪽지 서식 버튼과 같은 아이콘
-const MDBAR = [[['h', 'fH', '소주제'], ['b', 'fB', '굵게'], ['hl', 'fHl', '하이라이트']], [['li', 'fUl', '글머리'], ['ol', 'fOl', '번호']], [['q', 'fQ', '인용'], ['code', 'fCode', '코드 (여러 줄을 고르면 코드 블록)']]];
-export const mdBarHtml = () => `<div class="mdbar" role="toolbar" aria-label="서식">${MDBAR.map(g => g.map(([k, i, t]) => `<button type="button" data-act="md-${k}" title="${t}" aria-label="${t}">${ic(i)}</button>`).join('')).join('<i class="sep" aria-hidden="true"></i>')}<button type="button" class="pvbtn" data-act="md-preview" aria-pressed="false" title="미리보기" aria-label="미리보기">${ic('eye')}<span>미리보기</span></button></div>`;
-// 서식 버튼: 선택 영역을 감싸거나 줄 앞에 기호를 붙인다
-export function mdFormat(kind) {
-  const ta = dlg.querySelector('textarea.mdin');
-  if (!ta) return;
-  const { selectionStart: a, selectionEnd: b, value: v } = ta;
-  const sel = v.slice(a, b);
-  let out, ca, cb;
-  if (kind === 'b' || kind === 'hl' || kind === 'code') {
-    const multi = kind === 'code' && sel.includes('\n');
-    const w = kind === 'b' ? '**' : kind === 'hl' ? '==' : multi ? '```\n' : '`';
-    const w2 = multi ? '\n```' : w;
-    out = v.slice(0, a) + w + sel + w2 + v.slice(b);
-    ca = a + w.length; cb = ca + sel.length;
-  } else {
-    const prefix = { h: '## ', li: '- ', ol: '1. ', q: '> ' }[kind];
-    const ls = v.lastIndexOf('\n', a - 1) + 1;
-    const block = v.slice(ls, b);
-    const lines = block.split('\n').map(x => (x.startsWith(prefix) ? x.slice(prefix.length) : prefix + x));
-    const nb = lines.join('\n');
-    out = v.slice(0, ls) + nb + v.slice(b);
-    ca = ls; cb = ls + nb.length;
-    if (a === b) ca = cb;
-  }
-  ta.value = out;
-  ta.focus();
-  ta.setSelectionRange(ca, cb);
-  refreshCount();
-  if (ta.id === 'lgBody') fitLogBody();
-}
 const DATE_LBL = { work: '작업일', event: '이벤트 날짜', plan: '목표일' };
 // 종류 바꾸기: 날짜 칸 이름과 고를 수 있는 범위(작업·이벤트는 오늘까지, 계획은 오늘부터)를 맞춘다
 export function setKind(v, { keepDate = false } = {}) {
@@ -369,15 +372,4 @@ export function setKind(v, { keepDate = false } = {}) {
   f?.classList.toggle('pl', composer.kind === 'plan');
   refreshDateNote();
   fitLogBody();
-}
-export function togglePreview(btn) {
-  const on = btn.getAttribute('aria-pressed') !== 'true';
-  if (dlg.querySelector('#logForm')) composer.preview = on;
-  const ta = dlg.querySelector('textarea.mdin'), pv = dlg.querySelector('.mdprev');
-  if (!ta || !pv) return;
-  pv.innerHTML = renderMd(ta.value) || '<p class="hint">내용이 없습니다.</p>';
-  pv.hidden = !on; ta.hidden = on;
-  btn.setAttribute('aria-pressed', String(on));
-  dlg.querySelectorAll('.mdbar [data-act^="md-"]:not(.pvbtn)').forEach(b => { b.disabled = on; });
-  if (!on) fitLogBody();
 }

@@ -124,6 +124,7 @@ function unstash(s) {
   dlg.innerHTML = s.html;
   [...dlg.querySelectorAll('input,textarea,select')].forEach((x, i) => { const v = s.vals[i]; if (v === undefined) return; if (x.type === 'checkbox' || x.type === 'radio') x.checked = v; else x.value = v; });
   dlg.classList.add('dock'); dockOn(); dlg.show();
+  dlg.dispatchEvent(new Event('unstash'));
 }
 export function openDlg(kind, title, bodyHtml, { dock = false } = {}) {
   if (isDocked() && !dock) { stash = snapshot(); dlg.classList.remove('dock'); dockOff(); closeQuiet(); }
@@ -292,7 +293,7 @@ export function keepCaretUp() {
   let limit = bottom - CARET_GAP;
   // 서식 버튼 줄(쪽지·보안메모)이 쓰는 줄과 같은 높이이거나 아래에 떠 있으면 그 위로
   const tr = ta.getBoundingClientRect();
-  for (const bar of document.querySelectorAll('#slBar, #vmBar')) {
+  for (const bar of document.querySelectorAll('#slBar, #vmBar, #lgBar')) {
     if (bar.hidden || !bar.offsetParent) continue;
     const br = bar.getBoundingClientRect();
     if (br.top >= tr.top && br.top < bottom) limit = Math.min(limit, br.top - 16);

@@ -6,7 +6,7 @@ import { initVaultUi } from './vaultui.js';
 import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
 import { $, esc, ic, stIcon, wide, toast, dlg, openDlg, dlgIs, setDlgBody, openMenu, armed, copyText, download } from './util.js';
 import { renderList, renderSide, renderPanel, renderTicker, renderAll, touch, refreshPanelValues, growArea, fitMemos, visibleTasks, tsFootHtml, dueTxt } from './render.js';
-import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, refreshCount, mdFormat, togglePreview, scrollToLog, relPlan, fitLogBody } from './logs.js';
+import { openComposer, composer, linkTotal, setKind, tl, refreshLinked, refreshSuggest, refreshDateNote, focusLogBody, scrollToLog, relPlan } from './logs.js';
 import { applyLgNs, lgNsMsg, finSnap, finishChecks, dropTaskChecks, restoreChecks } from './ns.js';
 import { finishMs, msTarget, msAutoBody } from './ms.js';
 import { dashOpen, feedMore } from './views.js';
@@ -89,13 +89,13 @@ function setStatus(t, v) {
   const was = t.status, snap = finSnap(t);
   t.status = v;
   t.completed_at = v === 'done' ? now() : null;
-  // 확인 대기로 들어갈 때 판단일 기본 1주 뒤(지울 수 있음), 나가면 판단일을 지운다
+  // 보류로 들어갈 때 판단일 기본 1주 뒤(지울 수 있음), 나가면 판단일을 지운다
   if (v === 'review' && was !== 'review') { t.review_on = S.addDays(S.todayKST(), REVIEW_DAYS); t.review_kind = 'confirm'; }
   if (v !== 'review') { t.review_on = null; t.review_kind = null; }
   finishChecks(t, snap); // v2.8.29: 완료·취소면 연결된 오늘 할 일도 뺀다
   touch(t);
   if (st.ui.selectedId === t.id) renderPanel();
-  else if (v === 'review' && was !== 'review') toast(`확인 대기 · ${+t.review_on.slice(5, 7)}/${+t.review_on.slice(8)}에 다시 판단`, { act: 'open', id: t.id, label: '판단일 바꾸기' });
+  else if (v === 'review' && was !== 'review') toast(`보류 · ${+t.review_on.slice(5, 7)}/${+t.review_on.slice(8)}에 다시 판단`, { act: 'open', id: t.id, label: '판단일 바꾸기' });
 }
 // 이력이 있는 날은 점을 지울 수 없고, 누르면 해당 이력으로 이동한다
 // V8.3: 빈 날을 누르면 점만 찍지 않고 그날 작업 이력 작성 창을 연다 (저장하면 그 작업일로 점이 찍힌다).
@@ -441,8 +441,6 @@ document.addEventListener('click', async e => {
     case 'log-new-for': openComposer({ labelIds: el.dataset.label ? [el.dataset.label] : [], topicIds: el.dataset.topic ? [el.dataset.topic] : [] }); break;
     case 'feed-log-menu': { const l = S.logById(st.logs, id); if (l) feedLogMenu(el, l); break; }
     case 'feed-more': feedMore(); renderList(); break;
-    case 'md-h': case 'md-b': case 'md-li': case 'md-ol': case 'md-q': case 'md-hl': case 'md-code': mdFormat(act.slice(3)); break;
-    case 'md-preview': togglePreview(el); break;
     case 'lg-day': $('#lgDate').value = el.dataset.d; refreshDateNote(); break;
     case 'lg-kind': setKind(el.dataset.v); break;
     case 'plan-done': { const l = S.logById(st.logs, id); if (l && S.isPlan(l) && !S.planDone(l)) openComposer(PLAN_TARGET(l), null, { planId: l.id }); break; }
@@ -480,7 +478,7 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   // 가운데 창·시트로 연 상세는 Esc로 닫는다 (다이얼로그·메뉴가 열려 있으면 그쪽이 먼저)
   if (e.key === 'Escape' && document.body.classList.contains('sheet-open') && !dlg.open && !document.querySelector('#menuRoot .pop')) { closePanel(); return; }
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id === 'lgBody') { e.preventDefault(); $('#logForm')?.requestSubmit(); return; }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.closest?.('#lgEd')) { e.preventDefault(); $('#logForm')?.requestSubmit(); return; }
   if (e.key === 'Enter' && e.target.id === 'lgSearch') { e.preventDefault(); $('#lgSug .sug')?.click(); return; }
   if (e.key === 'Enter' && e.target.matches?.('#f-title, #f-memo')) { e.preventDefault(); e.target.blur(); }
 });
@@ -548,7 +546,6 @@ dlg.addEventListener('change', e => {
 });
 dlg.addEventListener('input', e => {
   if (e.target.id === 'lgSearch') { composer.query = e.target.value; refreshSuggest(); return; }
-  if (e.target.id === 'lgBody') { refreshCount(); fitLogBody(); return; }
   if (e.target.id === 'lgDate') { refreshDateNote(); return; }
   if (e.target.dataset.lgslip) { composer.slipPick.set(e.target.dataset.lgslip, e.target.checked); return; }
   if (e.target.id !== 'q-text') return;
@@ -573,7 +570,7 @@ function saveLog(f) {
     return;
   }
   if (msx && !body.trim()) body = msAutoBody(msx.m.name);
-  if (!body.trim()) { toast('내용을 입력하세요'); $('#lgBody')?.focus(); return; }
+  if (!body.trim()) { toast('내용을 입력하세요'); focusLogBody(); return; }
   const kind = composer.kind;
   let l = composer.editId ? S.logById(st.logs, composer.editId) : null;
   if (!date) { toast('날짜를 입력하세요'); return; }

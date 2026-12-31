@@ -4,7 +4,7 @@
 import * as S from './store.js';
 import { st, taskById, persist, persistSlips, detailMode } from './state.js';
 import { $, esc, ic, stIcon, toast, openDlg, dlg, dlgIs, setDlgBody, openMenu, copyText } from './util.js';
-import { findTasks, findScopes, dayLabel, openComposer } from './logs.js';
+import { findTasks, findScopes, dayLabel, openComposer, takeLogEditor } from './logs.js';
 import { renderList, renderSide, renderPanel } from './render.js';
 import { glanceChipHtml } from './glance.js';
 import * as Ed from './sliped.js';
@@ -194,7 +194,7 @@ const BAR = [
 ];
 const barOf = groups => groups.map(g => g.map(([k, i, t]) => `<button type="button" data-act="sl-fmt" data-v="${k}" title="${t}" aria-label="${t}">${ic(i)}</button>`).join('')).join('<i class="sep" aria-hidden="true"></i>');
 export const barHtml = () => barOf(BAR);
-// 보안메모용(블라인드 없음, V8.5)
+// 보안메모(V8.5)·작업 이력(v2.8.31)용: 블라인드 없음
 export const BAR_MEMO = barOf(BAR.slice(0, -1));
 
 // views.js의 renderPage에서 부른다
@@ -217,7 +217,7 @@ export function renderSlips(el) {
         </section>
       </div>`;
     el.dataset.key = 'slips';
-    Ed.ed.host = null; // 뼈대를 새로 만들었으니 편집기를 다시 붙인다
+    if (Ed.ed.owner !== 'log') Ed.ed.host = null; // 뼈대를 새로 만들었으니 편집기를 다시 붙인다
   }
   paintSide();
   paintMain();
@@ -243,8 +243,8 @@ function paintMain() {
   $('#slLinks').innerHTML = linksHtml(p);
   const host = $('#slEd');
   if (Ed.ed.owner === 'memo' && Ed.ed.host?.isConnected) return; // 보안메모 편집 창이 편집기를 쓰는 중
-  // v2.8.17: Task 문서가 편집기를 쓰는 중이면 쪽지는 읽기 전용으로 그려 두고, 누르면 편집기를 가져온다
-  if (Ed.ed.owner === 'doc' && Ed.ed.host?.isConnected) { if (host.dataset.ro !== p.id + ':' + p.updated_at) { host.innerHTML = Ed.renderHtml(p.body, { blind: true }); host.dataset.ro = p.id + ':' + p.updated_at; } return; }
+  // v2.8.17: Task 문서(v2.8.31: 옆에 붙인 작업 이력 창도)가 편집기를 쓰는 중이면 쪽지는 읽기 전용으로 그려 두고, 누르면 편집기를 가져온다
+  if (LENT.includes(Ed.ed.owner) && Ed.ed.host?.isConnected) { if (host.dataset.ro !== p.id + ':' + p.updated_at) { host.innerHTML = Ed.renderHtml(p.body, { blind: true }); host.dataset.ro = p.id + ':' + p.updated_at; } return; }
   delete host.dataset.ro;
   if (Ed.ed.host !== host || Ed.ed.slipId !== p.id) Ed.mount(host, p, { onChange: b => saveBody(p.id, b), onLeaveLine: onLeaveLine });
   else if (!Ed.isEditing() && Ed.body() !== p.body) Ed.setBody(p.body); // 다른 기기에서 바뀐 본문
@@ -321,17 +321,18 @@ export function newSlip() {
 // v2.8.17: Task 문서가 쓰고 있었으면 문서도 저장하고 내려놓는다
 export function releaseEditor() {
   if (Ed.ed.host && Ed.ed.owner === 'slip') { leaveSlip(); Ed.unmount(); }
-  else if (Ed.ed.host && Ed.ed.owner === 'doc') Ed.release({ quiet: true });
+  else if (Ed.ed.host && LENT.includes(Ed.ed.owner)) Ed.release({ quiet: true });
 }
-// 쪽지 화면에서 편집하려는데 Task 문서가 편집기를 쓰고 있으면 가져온다
+// 쪽지 화면에서 편집하려는데 Task 문서나 작업 이력 창이 편집기를 쓰고 있으면 가져온다
+const LENT = ['doc', 'log'];
 function takeEditor() {
-  if (Ed.ed.owner !== 'doc' || !Ed.ed.host) return;
+  if (!LENT.includes(Ed.ed.owner) || !Ed.ed.host) return;
   Ed.release({ quiet: true });
   if (st.ui.page.kind === 'slips') paintMain();
 }
 // 다른 화면으로 갈 때 (views.js에서 부른다)
 export function leaveSlipsPage() {
-  if (Ed.ed.owner === 'memo' || Ed.ed.owner === 'doc') return; // 보안메모·Task 문서 편집 중이면 건드리지 않는다
+  if (Ed.ed.owner === 'memo' || LENT.includes(Ed.ed.owner)) return; // 보안메모·Task 문서·작업 이력 편집 중이면 건드리지 않는다
   const bar = document.body.querySelector(':scope > #slBar');
   if (bar) { bar.remove(); document.body.classList.remove('sl-kb'); }
   if (Ed.ed.host) { leaveSlip(); Ed.unmount(); }
@@ -630,7 +631,7 @@ document.addEventListener('click', async e => {
       toast(`Task “${t.title}”를 만들어 연결했습니다`, { act: 'open', id: t.id, label: '열기' });
       break;
     }
-    case 'sl-fmt': if (el.closest('#slBar')) takeEditor(); Ed.format(el.dataset.v); break;
+    case 'sl-fmt': if (el.closest('#slBar')) takeEditor(); else if (el.closest('#lgBar')) takeLogEditor(); Ed.format(el.dataset.v); break;
     case 'sl-task': leaveSlipKeepOpen(); taskDialog(); break;
     case 'sl-task-pick': if (dlg.open) dlg.close(); openTaskBeside(el.dataset.id); break;
     case 'sl-blind': e.preventDefault(); e.stopPropagation(); toggleBlind(el.dataset.tok); break;
@@ -663,7 +664,7 @@ document.addEventListener('click', async e => {
 // v2.8.17: 읽기 전용으로 그려 둔 쪽지(Task 문서가 편집기를 쓰는 중)를 누르면 편집기를 가져와 그 자리에서 이어 쓴다
 document.addEventListener('click', e => {
   const host = e.target.closest?.('#slEd');
-  if (!host || Ed.ed.owner !== 'doc' || !Ed.ed.host || Ed.ed.host === host) return;
+  if (!host || !LENT.includes(Ed.ed.owner) || !Ed.ed.host || Ed.ed.host === host) return;
   if (e.target.closest('a, [data-act]')) return;
   e.stopPropagation();
   takeEditor();

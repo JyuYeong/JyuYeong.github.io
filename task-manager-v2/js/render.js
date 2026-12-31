@@ -106,7 +106,7 @@ function groupsOf(t, now) {
     case 'status': { const ds = S.displayStatus(t, now); return [[['delayed', 'in_progress', 'todo', 'review', 'done', 'canceled'].indexOf(ds), STATUS_LABEL[ds]]]; }
     case 'due': {
       if (S.isFin(t)) return [[9, '완료/취소']];
-      if (S.isReview(t)) return [S.reviewDue(t, now.date) ? [-1, '판단할 때'] : [8, '확인 대기']];
+      if (S.isReview(t)) return [S.reviewDue(t, now.date) ? [-1, '판단할 때'] : [8, '보류']];
       if (!S.dueOf(t)) return [[4, '마감일 없음']];
       if (S.isDelayed(t, now)) return [[0, '지연']];
       const d = S.dayDiff(now.date, S.dueOf(t));
@@ -189,7 +189,7 @@ export function lastWorkHtml(t, today, evFirst = false) {
   return parts.join(' · ');
 }
 const successorsOf = t => liveTasks().filter(s => s.blocked_by === t.id);
-// 확인 대기 배지: 판단일이 되면 "판단할 때"(강조), 그 전엔 "판단 M/D"
+// 보류 배지: 판단일이 되면 "판단할 때"(강조), 그 전엔 "판단 M/D"
 export function reviewBadge(t, today) {
   if (!S.isReview(t)) return '';
   const p = S.reviewKind(t) === 'paused';
@@ -446,8 +446,8 @@ function panelHtml(t) {
       <button class="icbtn" data-act="close-panel" aria-label="편집 닫기">${ic('x')}</button></div>
   <div class="pb">
     <textarea class="in ttl" id="f-title" data-f="title" maxlength="200" rows="1" aria-label="제목" enterkeyhint="done">${esc(t.title)}</textarea>
-    ${seg('status', [['todo', '대기'], ['in_progress', '진행 중'], ['review', '확인 대기'], ['done', '완료'], ['canceled', '취소']], t.status, 'xs st5')}
-    ${ds === 'delayed' ? '<p class="note">마감이 지나 “지연 중”으로 표시됩니다. 확인 대기·완료·취소로 바꾸면 해제됩니다.</p>' : ''}
+    ${seg('status', [['todo', '대기'], ['in_progress', '진행 중'], ['review', '보류'], ['done', '완료'], ['canceled', '취소']], t.status, 'xs st5')}
+    ${ds === 'delayed' ? '<p class="note">마감이 지나 “지연 중”으로 표시됩니다. 보류·완료·취소로 바꾸면 해제됩니다.</p>' : ''}
     ${S.isReview(t) ? reviewBoxHtml(t, now) : ''}
     ${seg('urgency', [['urgent', 'Urgent'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], t.urgency, 'xs')}
 
@@ -485,7 +485,7 @@ function panelHtml(t) {
   </div>
   <div class="pf"><p class="tsfoot" id="tsFoot">${tsFootHtml(t)}</p><button class="del" data-act="delete" data-id="${t.id}">${ic('trash')}삭제</button><button class="btn sm primary addlog" data-act="log-new">${ic('plus')}이력</button></div>`;
 }
-// 확인 대기 상자: 성질(완료 확인 대기 / 일시 정지 중) + 판단일(선택)
+// 보류 상자: 성질(완료 확인 대기 / 일시 정지 중) + 판단일(선택)
 function reviewBoxHtml(t, now) {
   const d = t.review_on, due = S.reviewDue(t, now.date), p = S.reviewKind(t) === 'paused';
   const msg = p

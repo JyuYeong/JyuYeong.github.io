@@ -627,15 +627,6 @@ dialog[data-kind="ticker"]{width:min(660px,calc(100vw - 24px))} /* 티커: 문�
 .sug .st{width:16px;height:16px}
 .sug .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sug .sub{font:500 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted)}
-.mdbar{display:flex;align-items:center;gap:2px}
-.mdbar button{flex:none;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center}
-.mdbar button:hover{background:var(--hover)}
-.mdbar button:disabled{opacity:.4}
-.mdbar .pvbtn{margin-left:auto;width:auto;padding:0 10px;gap:6px;font-size:13px}
-@media (max-width:519px){.mdbar .pvbtn{width:36px;padding:0}.mdbar .pvbtn span{display:none}}
-.mdbar .pvbtn[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
-.mdin{height:auto;min-height:150px;padding:10px 12px;font-size:14.5px;line-height:1.5;resize:vertical;font-family:inherit}
-.mdprev{min-height:150px;padding:10px 12px;border:1px dashed var(--line2);border-radius:12px}
 .cnt2{float:right;font-variant-numeric:tabular-nums}
 .cnt2.warn{color:var(--danger);font-weight:700}
 .btns{display:flex;gap:8px}
@@ -857,7 +848,7 @@ button.tv{border:0;background:none;padding:0;text-align:left;cursor:pointer}
 .tlf button{height:28px;font-size:12px}
 .lgkind button{font-size:12.5px}
 #logForm.ev .lgkind button[aria-pressed="true"]{background:var(--ev);color:#fff}
-#logForm.ev .mdin{border-color:var(--ev)}
+#logForm.ev .lged{border-color:var(--ev)}
 /* 날짜별 체크: 발생이 있었던 날은 점 위에 주황 점 */
 .dc{position:relative}
 .dc.ev::after{content:"";position:absolute;top:-4px;left:50%;margin-left:3px;width:6px;height:6px;border-radius:50%;background:var(--ev);box-shadow:0 0 0 1.5px var(--surface)}
@@ -1056,7 +1047,7 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .vmb.md>:last-child{margin-bottom:0}
 .vmb.md pre code{user-select:text}
 
-/* 확인 대기 (V7.3) */
+/* 보류 (V7.3) */
 .badge.rv{color:var(--st-review);background:color-mix(in srgb,var(--st-review) 12%,transparent)}
 .badge.rv.due{color:var(--on-accent);background:var(--st-review);font-weight:700}
 .card.rv .title{color:var(--ink2)}
@@ -1273,7 +1264,7 @@ html:has(body.dm-sheet.sheet-open),body.dm-sheet.sheet-open{overscroll-behavior-
 .slbar button:hover{background:var(--hover)}
 .slbar button[aria-pressed="true"]{background:var(--accent-weak);color:var(--accent-ink)}
 .slbar button[aria-disabled="true"]{opacity:.28;background:none;cursor:default}
-.slbar .sep,.mdbar .sep{flex:none;width:1px;height:20px;margin:0 4px;background:var(--line2)}
+.slbar .sep{flex:none;width:1px;height:20px;margin:0 4px;background:var(--line2)}
 @media (max-width:519px){.slbar .sep{margin:0 1px}} /* 휴대폰: 오른쪽에 다음 버튼이 살짝 걸쳐 보이게(옆으로 밀 수 있다는 표시) */
 /* Task 상세: 쪽지 N장 */
 .slsec{padding-top:4px;padding-bottom:4px}
@@ -1313,9 +1304,9 @@ button.slchip:hover{background:var(--hover);color:var(--accent-ink)}
 /* ---------- V8.2: 오른쪽에 붙는 작업 이력 창 (쪽지 화면, PC) ---------- */
 dialog.dock{position:fixed;inset:0 0 0 auto;margin:0;width:var(--dockw,460px);max-width:none;height:100dvh;max-height:none;border-radius:0;border-left:1px solid var(--line2);box-shadow:-8px 0 28px var(--shadow);z-index:25;display:flex;flex-direction:column}
 dialog.dock .dlg-b{flex:1;min-height:0}
-dialog.dock #lgBody{min-height:38vh}
+dialog.dock .lged{min-height:38vh}
 /* v2.8.10: PC 이력 본문 칸 자동 높이 (logs.js fitLogBody). 손으로 늘리는 손잡이는 숨긴다 */
-#lgBody.grow{resize:none;overflow-y:auto}
+.lged.lgfit{overflow-y:auto}
 body.dock-pad .app{padding-right:var(--dockw,460px)}
 
 /* ---------- V8.3 ---------- */
@@ -1403,7 +1394,7 @@ button.vml:hover{border-color:var(--accent-ink)}
 .tluph .n{font-weight:700;opacity:.8}
 .tld .plr{font-style:normal;font-size:11.5px;font-weight:700;color:var(--pl2);margin-left:6px}
 #logForm.pl .lgkind button[aria-pressed="true"]{background:var(--pl0-bg);color:var(--pl0)}
-#logForm.pl .mdin{border-color:var(--pl)}
+#logForm.pl .lged{border-color:var(--pl)}
 #logForm.pl .lgns{display:none!important}
 .lgkind button:disabled{opacity:.45}
 /* V8.9 마크다운: 여러 빈 줄 간격, 들여 쓴 인용·코드 블록, 하이라이트 */
@@ -1764,3 +1755,15 @@ dialog[data-kind="flnode"],dialog[data-kind="fldone"]{width:min(560px,calc(100vw
 .flprev{align-self:flex-start}
 .fllogs{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:4px}
 .fllogs .lnk{text-align:left;overflow-wrap:anywhere}
+
+/* ---------- v2.8.31: 작업 이력도 쪽지 편집기 ---------- */
+.lged{min-height:170px;padding:8px 4px 14px;border-color:var(--line2);border-radius:12px;font-size:14.5px}
+.lged>.ph0{display:block;padding:1px 8px;color:var(--muted)}
+.lged .slin::placeholder{color:var(--muted)}
+#lgBar{margin-top:-4px}
+dialog[data-kind="log"]:not(.dock) .dlg-b{overflow:visible} /* 서식 버튼 줄이 창 아래에 붙어 있게 (스크롤은 창이 한다) */
+@media (pointer:coarse){.lged:focus-within{padding-bottom:14px}} /* 아래에 다른 칸이 있어 여백을 더 두지 않는다 */
+.md .mdtb{max-width:100%;overflow-x:auto;margin:4px 0 6px}
+.md table{border-collapse:collapse}
+.md th,.md td{min-width:3em;padding:3px 9px;border:1px solid var(--line2);text-align:left;vertical-align:top;font-size:13px}
+.md th{background:var(--sl-h);font-weight:700}

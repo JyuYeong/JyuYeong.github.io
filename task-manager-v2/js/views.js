@@ -13,7 +13,7 @@ import { flowSection, flowDashHtml, flowPageHtml } from './flow.js';
 import { reviewBadge, lastWorkHtml, planBadge } from './render.js';
 
 const doc = () => st.doc;
-const BUCKETS = [['all', '전체'], ['todo', '대기'], ['in_progress', '진행 중'], ['delayed', '지연 중'], ['review', '확인 대기'], ['done', '완료'], ['canceled', '취소']];
+const BUCKETS = [['all', '전체'], ['todo', '대기'], ['in_progress', '진행 중'], ['delayed', '지연 중'], ['review', '보류'], ['done', '완료'], ['canceled', '취소']];
 const STALE_DAYS = 7;
 const dot = l => `<span class="dot" style="background:${l ? esc(l.color) : 'var(--dot)'}"></span>`;
 const md = d => { const [y, m, dd] = d.split('-'); return `${y === S.todayKST().slice(0, 4) ? '' : y.slice(2) + '/'}${+m}/${+dd}`; };
@@ -126,7 +126,7 @@ function labelHtml(id) {
     return `<button type="button" class="grow${g.archived ? ' arch' : ''}" data-act="topic-view" data-id="${g.id}">
       <span class="gn">${ic('tag')}<b>${esc(g.name)}</b>${g.archived ? '<em>보관</em>' : ''}</span>
       ${g.memo ? `<span class="gm2">${esc(g.memo)}</span>` : ''}
-      <span class="gcs">${[['delayed', '지연'], ['in_progress', '진행'], ['todo', '대기'], ['review', '확인 대기'], ['done', '완료']].filter(([k]) => gc[k]).map(([k, lb]) => `<span class="${k}">${lb} ${gc[k]}</span>`).join('') || '<span>Task 없음</span>'}</span>
+      <span class="gcs">${[['delayed', '지연'], ['in_progress', '진행'], ['todo', '대기'], ['review', '보류'], ['done', '완료']].filter(([k]) => gc[k]).map(([k, lb]) => `<span class="${k}">${lb} ${gc[k]}</span>`).join('') || '<span>Task 없음</span>'}</span>
       ${ic('chevR', '', 'go')}</button>`;
   }).join('');
   const loose = l ? tasks.filter(t => !S.taskTopics(doc(), t).some(g => g.label_id === l.id)) : tasks;

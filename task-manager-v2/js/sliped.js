@@ -7,7 +7,8 @@ import * as Blind from './blind.js';
 
 // owner: 'slip'(쪽지) | 'memo'(보안메모, V8.5). blind: 블라인드(||…||) 사용 여부 — 보안메모는 이미 암호화되므로 끈다
 // v2.8.17: owner 'doc'(Task 문서)도. onRelease: 다른 곳이 편집기를 가져갈 때 그 주인이 저장하고 내려놓는 함수
-export const ed = { host: null, slipId: null, owner: 'slip', blind: true, lines: [''], active: -1, ta: null, tokens: [], revealed: new Set(), last: null, onChange: null, onLeaveLine: null, onRelease: null };
+export const ed = { host: null, slipId: null, owner: 'slip', blind: true, lines: [''], active: -1, ta: null, tokens: [], revealed: new Set(), last: null, onChange: null, onEdit: null, onLeaveLine: null, onRelease: null, ph: '' };
+// v2.8.31: owner 'log'(작업 이력 창)도. onEdit: 글이 바뀔 때마다 바로 부른다(onChange는 0.2초 모아서). ph: 한 줄짜리 빈 글의 안내 문구
 // 다시 그릴 때 알림 (편집기가 붙지 않은 읽기 전용 문서도 가린 내용 보이기·숨기기를 따라가도록)
 const paintListeners = new Set();
 export const onRepaint = fn => paintListeners.add(fn);
@@ -321,7 +322,7 @@ function syncDepth() {
 // 서식 버튼 상태: 지금 줄의 종류는 눌린 모양, 더 못 옮기는 들여쓰기·내어쓰기는 흐리게
 // (disabled로 하면 누를 때 휴대폰 키보드가 내려가므로 aria-disabled만)
 export function syncBar() {
-  const mine = !ed.host ? null : ed.owner === 'memo' ? '#vmBar' : ed.owner === 'doc' ? `.docbar[data-where="${ed.host.dataset.where}"]` : '#slBar';
+  const mine = !ed.host ? null : ed.owner === 'memo' ? '#vmBar' : ed.owner === 'log' ? '#lgBar' : ed.owner === 'doc' ? `.docbar[data-where="${ed.host.dataset.where}"]` : '#slBar';
   const f = ed.ta ? infos[ed.active] : null;
   const now = f && { ul: 'li', ol: 'ol', q: 'q', h: 'h' }[f.kind];
   document.querySelectorAll('.slbar').forEach(bar => {
@@ -332,6 +333,7 @@ export function syncBar() {
 }
 let emitTimer;
 function emit() {
+  ed.onEdit?.();
   clearTimeout(emitTimer);
   emitTimer = setTimeout(() => ed.onChange?.(body()), 200);
 }
@@ -353,6 +355,7 @@ export function activate(i, at = 'end') {
   ta.value = value;
   ta.setAttribute('aria-label', `쪽지 ${i + 1}번째 줄`);
   ta.setAttribute('enterkeyhint', 'enter');
+  if (ed.ph && ed.lines.length === 1) ta.placeholder = ed.ph;
   box.append(ta);
   el.replaceWith(box);
   ed.ta = ta;
@@ -834,7 +837,7 @@ function onHostClick(e) {
   else activate(last, 'end');
 }
 
-export function mount(host, slip, { onChange, onLeaveLine, onRelease = null, owner = 'slip', blind = true } = {}) {
+export function mount(host, slip, { onChange, onEdit = null, onLeaveLine, onRelease = null, owner = 'slip', blind = true, ph = '' } = {}) {
   ed.owner = owner; ed.blind = blind; ed.onRelease = onRelease;
   if (ed.host && ed.host !== host) ed.host.removeEventListener('click', onHostClick);
   if (ed.host !== host) host.addEventListener('click', onHostClick);
@@ -842,7 +845,7 @@ export function mount(host, slip, { onChange, onLeaveLine, onRelease = null, own
   ed.slipId = slip.id;
   ed.lines = String(slip.body || '').split('\n');
   ed.active = -1; ed.ta = null; ed.tokens = [];
-  ed.onChange = onChange; ed.onLeaveLine = onLeaveLine;
+  ed.onChange = onChange; ed.onEdit = onEdit; ed.onLeaveLine = onLeaveLine; ed.ph = ph;
   paint();
 }
 // 다른 쪽지로 옮기거나 화면을 벗어나기 전: 편집 줄을 끝내고, 미뤄 둔 변경을 바로 알린다
@@ -855,7 +858,7 @@ export function flush() {
 export function unmount() {
   const b = flush();
   if (ed.host) ed.host.removeEventListener('click', onHostClick);
-  ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null; ed.owner = 'slip'; ed.blind = true; ed.onRelease = null;
+  ed.host = null; ed.slipId = null; ed.lines = ['']; ed.active = -1; ed.ta = null; ed.owner = 'slip'; ed.blind = true; ed.onRelease = null; ed.onEdit = null; ed.ph = '';
   syncBar();
   return b;
 }

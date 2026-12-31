@@ -2,6 +2,7 @@
 // 원문의 HTML은 모두 이스케이프한 뒤, 정해진 문법만 태그로 바꾼다 → 따로 정화(sanitize)할 필요가 없다
 // 지원: 제목(#~####), 굵게, 기울임, 취소선, 인라인 코드, 코드 블록(```), 글머리(-,*,+), 번호 목록, 체크(- [ ], - [x]),
 //       인용(>), 구분선(---), 링크([글](http…) 와 http… 자동 링크), 하이라이트(==…==, V8.9). 목록은 들여쓰기 2칸마다 한 단계
+// v2.8.31: 표(| a | b | 와 둘째 줄 | --- | --- |). 편집기에서 넣은 표가 타임라인에도 표로 보이게
 // V8.9: 빈 줄을 여러 번 넣으면 그만큼 간격을 띄운다. 목록 항목 아래에 들여 쓴 인용(  > …)·코드 블록(  ```)은 그 항목 안에 들여 쓴 채로 그린다
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -21,6 +22,17 @@ function inline(src) {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
 }
 
+// 표 칸: \| 와 인라인 코드 안의 |는 나누지 않는다
+function cells(row) {
+  const s = row.trim().replace(/^\|/, '').replace(/\|$/, ''), out = [''];
+  let code = false;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && s[i + 1] === '|') { out[out.length - 1] += '|'; i++; } else if (s[i] === '|' && !code) out.push('');
+    else { if (s[i] === '`') code = !code; out[out.length - 1] += s[i]; }
+  }
+  return out.map(c => c.trim());
+}
+const TR = /^\s*\|.*\|/, TDEL = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const GAP = '<div class="mdgap" aria-hidden="true"></div>';
 export function renderMd(text) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
@@ -60,6 +72,15 @@ export function renderMd(text) {
       let m2;
       while (i + 1 < lines.length && (m2 = lines[i + 1].match(/^(\s*)>\s?(.*)$/)) && m2[1].replace(/\t/g, '  ').length === lead) { buf.push(m2[2]); i++; }
       out.push(`<blockquote${st0}>${buf.map(inline).join('<br>')}</blockquote>`);
+      continue;
+    }
+    if (TR.test(line) && TDEL.test(lines[i + 1] || '')) { // 표
+      flushPara(); closeLists();
+      const head = cells(line), rows = [];
+      i++;
+      while (i + 1 < lines.length && TR.test(lines[i + 1])) rows.push(cells(lines[++i]));
+      const tr = (cs, tag) => `<tr>${head.map((_, k) => { const c = cs[k] || '', b = c.match(/^\[([ xX])\]$/); return `<${tag}>${b ? `<span class="cbx${b[1] === ' ' ? '' : ' on'}" aria-hidden="true"></span>` : inline(c)}</${tag}>`; }).join('')}</tr>`;
+      out.push(`<div class="mdtb"><table>${tr(head, 'th')}${rows.map(r => tr(r, 'td')).join('')}</table></div>`);
       continue;
     }
     let m;
