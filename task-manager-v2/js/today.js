@@ -3,6 +3,7 @@
 // v2.8.21: 반복을 "주기 관리"로 넓힘 — 기록만, 횟수 세기, 며칠째·평균, 지난 기록 고치기
 // v2.8.22: '오늘'은 07시에 넘어간다(S.workToday). 회신 대기 중인 Next step 줄이면 며칠째 기다리는지와 "더 기다리기"
 // v2.8.23: 주기 관리에 "기간 안에 한 번"(매주 목~일, 매월 11~15일). 시작일이 공휴일이면 직전 근무일에 올라온다
+// v2.8.30: 직전 근무일에 미리 올리는 규칙을 Work의 모든 매주·매월로 (매월은 토·일도). Home은 당기지 않는다
 // v2.8.24: Task를 연결하면 그 Task의 Next step에도 줄을 만들어 잇는다
 // v2.8.29: 완료·완료 취소의 데이터 처리(applyDone)를 떼어 Next step에서 체크할 때도 같이 쓴다
 // 데이터는 core 문서의 checks (store.js). 화면은 #page에 그리되, 입력칸은 다시 그려도 지워지지 않도록 뼈대를 유지한다
@@ -110,9 +111,11 @@ function repRow(c, today) {
     <button type="button" class="icbtn xs" data-act="td-menu" data-cid="${c.id}" aria-label="메뉴" aria-haspopup="menu">${ic('dots')}</button>
   </li>`;
 }
+// 쉬는 날이라 미리 올라온 항목: 원래 예정일을 보인다 (v2.8.30)
+const earlyChip = (c, today) => (c.rep && c.day > today ? `<span class="tdwr" title="예정일이 쉬는 날이라 직전 근무일에 올라왔습니다">${mdw(c.day)} 예정, 미리</span>` : '');
 function activeRow(c, i, today) {
   const n = S.isSpan(c.rep) ? 0 : S.carryDays(c, today); // 기간 안에 한 번이면 미뤄진 날 대신 남은 날을 보인다
-  const tags = `${n ? `<span class="tdcarry" title="${md(c.day)}부터 미뤄짐">+${n}일</span>` : ''}${checkWaitHtml(c)}${c.win ? winLeft(c.win, today) : ''}${spanLeft(c, today)}${repChip(c)}${taskChip(c)}`;
+  const tags = `${n ? `<span class="tdcarry" title="${md(c.day)}부터 미뤄짐">+${n}일</span>` : ''}${checkWaitHtml(c)}${c.win ? winLeft(c.win, today) : ''}${spanLeft(c, today)}${earlyChip(c, today)}${repChip(c)}${taskChip(c)}`;
   return `<li class="td" data-cid="${c.id}">
     <span class="tdgrip" data-grip title="끌어서 순서 변경 (Alt+↑/↓)">${ic('grip')}</span>
     <button type="button" class="tdck" data-act="td-done" data-cid="${c.id}" aria-label="“${esc(c.title)}” 완료"></button>
@@ -426,6 +429,7 @@ function repDialog(c) {
   const recs = c?.rep ? S.repCycles(doc(), c).length : 0;
   const span = S.isSpan(r), dopt = (cur) => Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${cur === i + 1 ? ' selected' : ''}>${i === 30 ? '말일' : `${i + 1}일`}</option>`).join('');
   const wopt = cur => [1, 2, 3, 4, 5, 6, 0].map(d => `<option value="${d}"${cur === d ? ' selected' : ''}>${WD[d]}요일</option>`).join('');
+  const work = (c ? S.spaceOf(c) : ui.space) === 'work', early = m => (work ? (m === 'week' ? ' 공휴일이면 직전 근무일에 올라옵니다.' : ' 토·일요일이나 공휴일이면 직전 근무일에 올라옵니다.') : '');
   const wd = r.mode === 'week' ? r.days : [S.weekdayOf(today)], dom = r.mode === 'month' ? r.day : +today.slice(8);
   openDlg('tdrep', c?.rep ? '주기 바꾸기' : '주기 관리', `<form id="tdRepForm" data-cid="${c ? c.id : ''}" class="dlg-b" style="padding:0" autocomplete="off">
     ${titleField(c, pick.tdDTitle)}
@@ -435,13 +439,13 @@ function repDialog(c) {
       <p class="hint">완료한 날부터 셉니다. 늦게 하면 다음 날짜도 그만큼 밀립니다.</p></div>
     <label class="tdrc tdsp" data-spanck><input type="checkbox" name="span"${span ? ' checked' : ''}>기간 안에 한 번만</label>
     <div class="tdrm" data-m="week" data-span><span class="tdrn"><select class="in" name="wf" aria-label="시작 요일">${wopt(span && r.mode === 'week' ? r.days[0] : 4)}</select>~<select class="in" name="wt" aria-label="끝 요일">${wopt(span && r.mode === 'week' ? r.to : 0)}</select></span>
-      <p class="hint">시작 요일에 올라오고, 끝 요일까지 한 번 끝내면 다음 주로 넘어갑니다. 시작일이 공휴일이면 직전 근무일에 올라옵니다.</p></div>
+      <p class="hint">시작 요일에 올라오고, 끝 요일까지 한 번 끝내면 다음 주로 넘어갑니다.${work ? ' 시작일이 공휴일이면 직전 근무일에 올라옵니다.' : ''}</p></div>
     <div class="tdrm" data-m="month" data-span><span class="tdrn"><select class="in" name="mf" aria-label="시작 날짜">${dopt(span && r.mode === 'month' ? r.day : 11)}</select>~<select class="in" name="mt" aria-label="끝 날짜">${dopt(span && r.mode === 'month' ? r.to : 15)}</select></span>
-      <p class="hint">시작 날짜에 올라오고, 끝 날짜까지 한 번 끝내면 다음 달로 넘어갑니다. 시작일이 공휴일이면 직전 근무일에 올라옵니다.</p></div>
+      <p class="hint">시작 날짜에 올라오고, 끝 날짜까지 한 번 끝내면 다음 달로 넘어갑니다.${work ? ' 시작일이 토·일요일이나 공휴일이면 직전 근무일에 올라옵니다.' : ''}</p></div>
     <div class="tdrm" data-m="week"><div class="seg xs tdwk" role="group" aria-label="요일">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-act="tdd-wd" data-d="${d}" aria-pressed="${wd.includes(d)}">${WD[d]}</button>`).join('')}</div>
-      <p class="hint">늦게 끝내도 요일은 그대로입니다.</p></div>
+      <p class="hint">늦게 끝내도 요일은 그대로입니다.${early('week')}</p></div>
     <div class="tdrm" data-m="month"><select class="in" name="dom" aria-label="날짜">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${dom === i + 1 ? ' selected' : ''}>${i === 30 ? '말일' : `${i + 1}일`}</option>`).join('')}</select>
-      <p class="hint">늦게 끝내도 날짜는 그대로입니다. 그 달에 없는 날이면 말일로 합니다.</p></div>
+      <p class="hint">늦게 끝내도 날짜는 그대로입니다. 그 달에 없는 날이면 말일로 합니다.${early('month')}</p></div>
     <div class="tdrm" data-m="none"><p class="hint">필터·카트리지처럼 언제 갈지 모르는 것. 할 일로 올라오지 않고 며칠째인지만 셉니다.</p></div>
     ${recs ? '' : `<label class="tdrd">마지막으로 한 날<input class="in" type="date" name="from" max="${today}" value="${r.from || ''}"></label>`}
     <label class="tdrd" data-day>${c?.rep ? '이번 날짜' : '첫 날짜'}<input class="in" type="date" name="day" value="${c?.rep ? (span ? r.due : c.day) || today : today}" required></label>
@@ -546,7 +550,7 @@ dlg.addEventListener('submit', e => {
   if (f.id === 'tdKeepForm') {
     const day = String(fd.get('day') || '');
     if (!day || day <= S.workToday()) { toast('내일 이후 날짜를 고르세요'); return; }
-    S.keepCheck(c, day); toast(`${md(day)}에 다시 꺼냅니다`);
+    S.postponeCheck(c, day); toast(`${md(day)}에 다시 꺼냅니다`);
   } else {
     const title = String(fd.get('title') || '').trim().slice(0, 200);
     if (!title) return;
@@ -614,7 +618,7 @@ function itemMenu(anchor, c) {
   const t = c.task_id ? taskById(c.task_id) : null;
   const items = [];
   const tmr = S.addDays(S.workToday(), 1);
-  const keepTo = day => () => { S.keepCheck(c, day); persist(); refresh(); toast(day ? `${md(day)}에 다시 꺼냅니다` : 'Keep에 보관했습니다'); };
+  const keepTo = day => () => { S.postponeCheck(c, day); persist(); refresh(); toast(day ? `${md(day)}에 다시 꺼냅니다` : 'Keep에 보관했습니다'); };
   if (S.isWinCheck(c)) {
     items.push({ label: '오늘 하기', icon: ic('today'), onPick: () => pull(c) });
     items.push({ label: '기간 바꾸기…', icon: ic('range'), onPick: () => winDialog(c) });
@@ -627,7 +631,7 @@ function itemMenu(anchor, c) {
     if (c.rep) {
       items.push({ head: true, label: `주기 · ${ruleText(c.rep)}` });
       items.push({ label: '지난 기록…', icon: ic('hist'), onPick: () => repHistDialog(c) });
-      if (c.rep.mode !== 'none') items.push({ label: '이번은 건너뛰기', icon: ic('skip'), onPick: () => { const d = S.skipRep(c); persist(); refresh(); toast(`다음은 ${mdw(d)}입니다`); } });
+      if (c.rep.mode !== 'none') items.push({ label: '이번은 건너뛰기', icon: ic('skip'), onPick: () => { S.skipRep(c); persist(); toast(`다음은 ${mdw(S.repRise(doc(), c))}입니다`); refresh(); } });
       items.push({ label: '주기 바꾸기…', icon: ic('rep'), onPick: () => repDialog(c) });
     }
     if (c.rep?.mode !== 'none') {

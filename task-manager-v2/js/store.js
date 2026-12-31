@@ -545,6 +545,7 @@ export function normalizeLogs(ld) {
 //     v2.8.21: mode 'none'(기록만: 날짜 없이 며칠째인지만 센다, day·due는 null), count(횟수 세기), from(첫 기록 전에 마지막으로 한 날)
 //     v2.8.23: to(기간 안에 한 번) — 'week'는 끝 요일(days는 시작 요일 하나), 'month'는 끝 날짜. 시작일(due)에 올라와 repEnd까지 한 번만 하면 된다.
 //       시작일이 등록한 공휴일이면 직전 근무일에 미리 올린다(repRise)
+//     v2.8.30: 기간이 아닌 매주·매월도 미리 올린다. held: 사용자가 날짜를 직접 미뤘다는 표시(그 날짜 그대로 올린다, 다음 차례에는 없앤다)
 //     반복마다 끝나지 않은 항목은 항상 하나. 완료하면 다음 항목을 만들어 Keep에 넣고 rep_next에 그 ID를 남긴다(완료 취소용)
 //   step_id: 이어진 Next step 줄 ID (v2.8.14). step_auto: Task를 연결하면서 그 줄이 생겼는지 (v2.8.24, 연결을 풀면 줄도 거둔다)
 //   uses: 이번 주기의 사용 횟수 (rep.count일 때). 완료하면 그 기록에 남고 다음 항목은 0부터
@@ -619,12 +620,15 @@ export function spanFirst(r, base, from = addDays(base, -45)) {
   while (spanEnd(r, d) < base) d = repFirst(r, addDays(d, 1));
   return d;
 }
-// 오늘 할 일로 올라오는 날: 시작일이 공휴일이면 직전 근무일. 날짜를 직접 미룬 항목은 그 날짜 그대로
+// 오늘 할 일로 올라오는 날. Work의 매주·매월만 예정일이 쉬는 날이면 직전 근무일로 당긴다 (매주는 공휴일만, 매월은 토·일도).
+// 날짜를 직접 미룬 항목은 그 날짜 그대로. 매주 여러 요일이라 당긴 날에도 원래 차례가 있으면 겹치므로 당기지 않는다
 export function repRise(doc, c) {
-  if (!isSpan(c.rep) || c.day !== c.rep.due || !holidayOf(doc, c.day)) return c.day;
+  const r = c.rep;
+  if (!r || (r.mode !== 'week' && r.mode !== 'month') || spaceOf(c) !== 'work' || r.held || !c.day || c.day !== r.due) return c.day;
+  if (r.mode === 'week' ? !holidayOf(doc, c.day) : !restKind(doc, c.day)) return c.day;
   let d = c.day;
   for (let i = 0; i < 14 && restKind(doc, d); i++) d = addDays(d, -1);
-  return d;
+  return r.mode === 'week' && !isSpan(r) && r.days.includes(weekdayOf(d)) ? c.day : d;
 }
 // base(완료일 또는 건너뛴 날) 다음 날짜. 정해진 날은 이번 예정일보다도 뒤여야 한다 (미리 끝냈을 때 같은 날이 또 나오지 않게)
 export const repNext = (rep, base) => (rep.mode === 'none' ? null : isSpan(rep) ? spanFirst(rep, base, addDays(rep.due, 1)) : rep.mode === 'after' ? addDays(base, rep.n) : repFirst(rep, addDays(base > rep.due ? base : rep.due, 1)));
@@ -635,7 +639,9 @@ export function placeCheck(doc, c, day) {
 }
 export function setRep(doc, c, rule, day) {
   const moved = !c.rep || day !== (isSpan(rule) && isSpan(c.rep) ? c.rep.due : c.day);
+  const held = !moved && c.rep.held;
   c.rep = { ...rule, sid: c.rep?.sid || c.id, seq: c.rep?.seq || 1, due: moved ? day : c.rep.due };
+  if (held) c.rep.held = true;
   if (moved) placeCheck(doc, c, day);
   delete c.win; delete c.win_today;
   c.updated_at = nowIso();
@@ -648,6 +654,7 @@ export function spawnRep(doc, c) {
   if (!n) { n = { id }; doc.checks.push(n); }
   Object.assign(n, { title: c.title, task_id: c.task_id, first_day: workToday(), day, keep: true, order: nextOrder(doc), done_at: null, done_day: null, marked: false,
     created_at: ts, updated_at: ts, deleted_at: null, rep: { ...c.rep, seq: c.rep.seq + 1, due: day } });
+  delete n.rep.held;
   if (c.space === 'home') n.space = 'home'; else delete n.space;
   if (c.rep.count) n.uses = 0; else delete n.uses;
   c.rep_next = id;
@@ -666,6 +673,7 @@ export function unspawnRep(doc, c) {
 export function skipRep(c, today = workToday()) {
   const day = repNext(c.rep, c.rep.due > today ? c.rep.due : today);
   c.rep = { ...c.rep, due: day };
+  delete c.rep.held;
   keepCheck(c, day);
   return day;
 }
@@ -698,6 +706,8 @@ export function removeRepRecord(doc, c, id) {
   x.deleted_at = x.updated_at = ts;
 }
 export function keepCheck(c, day = null) { Object.assign(c, { keep: true, day: day || null, updated_at: nowIso() }); }
+// 사용자가 직접 미룬다. 주기 항목은 공휴일이어도 고른 날짜에 올라오게 표시해 둔다
+export function postponeCheck(c, day = null) { keepCheck(c, day); if (c.rep) c.rep = { ...c.rep, held: true }; }
 export function unkeepCheck(doc, c) { Object.assign(c, { keep: false, day: workToday(), order: nextOrder(doc), updated_at: nowIso() }); }
 // 순서 바꾸기: ids는 오늘 목록의 새 순서. 바뀐 것만 updated_at을 고친다
 export function reorderChecks(doc, ids) {
