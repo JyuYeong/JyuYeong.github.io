@@ -4,8 +4,9 @@ import { st, detailMode, SIDE_MIN, liveTasks, STATUS_LABEL, URG_LABEL, SORT_LABE
 import { esc, ic, openDlg, dlgIs, setDlgBody } from './util.js';
 import { visibleTasks, byCreated } from './render.js';
 import * as Sync from './sync.js';
+import { alarmOf } from './alarm.js';
 
-export const APP_VERSION = 'v2.8.31'; // 버전 규칙은 ROADMAP 2.1. 참고
+export const APP_VERSION = 'v2.8.32'; // 버전 규칙은 ROADMAP 2.1. 참고
 const doc = () => st.doc;
 const live = arr => arr.filter(x => !x.deleted_at);
 const seg = (field, options, cur) => `<div class="seg xs" role="group">${options.map(([v, l]) => `<button type="button" data-act="set-${field}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
@@ -137,6 +138,7 @@ export function settingsHtml() {
     <div class="kv"><span>Task / 라벨 / 주제</span><span>${liveTasks().length}건 / ${S.liveLabels(doc()).length}개 / ${live(doc().topics).length}개</span></div>
     <button class="btn" data-act="labels">라벨·주제 관리</button>
     <button class="btn" data-act="ticker">티커 관리</button>
+    <button class="btn" data-act="alarm">알림${alarmOf(doc()).on ? ` (${alarmOf(doc()).am} · ${alarmOf(doc()).pm})` : ' (꺼짐)'}</button>
     <button class="btn" data-act="holidays">공휴일 관리 (${S.holidays(doc()).length}일)</button>
     <button class="btn" data-act="export-json">JSON 내려받기 (백업)</button>
     <button class="btn danger" data-act="wipe">이 기기 데이터 삭제</button>`;

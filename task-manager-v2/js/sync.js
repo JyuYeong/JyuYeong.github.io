@@ -6,7 +6,7 @@
 //  - 로컬 변경 감지: 파일 내용(updated_at 제외)의 해시가 마지막 동기화 때와 다르면 올림
 //  - 병합: 항목(id)별로 updated_at이 더 최근인 쪽. 모르는 최상위 키는 더 최근 문서의 것을 보존
 //  - 올리기 직전에 revision을 다시 확인해 그 사이 다른 기기가 저장했으면 처음부터 다시 (최대 3회)
-import { CLIENT_ID, FOLDER_ID, BACKUP_FOLDER_ID, SCOPE } from './config.js';
+import { CLIENT_ID, FOLDER_ID, BACKUP_FOLDER_ID, SCOPE, CAL_SCOPE } from './config.js';
 import * as S from './store.js';
 import * as Vault from './vault.js';
 import { V } from './vault.js';
@@ -14,6 +14,7 @@ import * as Blind from './blind.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UP = 'https://www.googleapis.com/upload/drive/v3';
+const CAL_API = 'https://www.googleapis.com/calendar/v3'; // v2.8.32 알림 (alarm.js)
 const CORE = 'tm2-core.json';
 const LOG_RE = /^tm2-logs-(\d{4}-\d{2})\.json$/;
 const logName = month => `tm2-logs-${month}.json`;
@@ -121,8 +122,8 @@ export function mergeDoc(L, R, seenHash) {
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------- 상태 ----------
-let hooks = { getCore: () => null, getLogs: () => null, getSlips: () => S.emptySlips(), getDocs: () => S.emptyDocs(), apply: async () => {}, onStatus: () => {} };
-let token = null, tokenExp = 0, client = null, gisPromise = null, curReq = null;
+let hooks = { getCore: () => null, getLogs: () => null, getSlips: () => S.emptySlips(), getDocs: () => S.emptyDocs(), apply: async () => {}, onStatus: () => {}, onSynced: () => {} };
+let token = null, tokenExp = 0, client = null, clientScope = '', gisPromise = null, curReq = null, calOk = false;
 let status = 'off', detail = '', lastSync = ls('last');
 let syncing = false, pending = false, timer;
 let seen = (() => { try { return JSON.parse(ls('seen') || '{}'); } catch { return {}; } })(); // 파일명 → { id, rev, hash }
@@ -145,10 +146,12 @@ function loadGis() {
   });
   return gisPromise;
 }
-function requestToken(prompt) {
+// 캘린더 권한은 알림을 켠 기기에서만 함께 요청한다 (다른 기기의 Drive 로그인에 동의 창이 새로 뜨지 않게)
+function requestToken(prompt, withCal = ls('cal') === '1') {
   return new Promise((resolve, reject) => {
-    client ||= google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: SCOPE,
+    const scope = withCal ? `${SCOPE} ${CAL_SCOPE}` : SCOPE;
+    if (!client || clientScope !== scope) client = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID, scope: (clientScope = scope),
       callback: r => curReq?.ok(r),
       error_callback: e => curReq?.fail(e),
     });
@@ -156,6 +159,8 @@ function requestToken(prompt) {
       ok: r => {
         if (r.error) return reject(Object.assign(new Error(r.error), { auth: true }));
         token = r.access_token;
+        calOk = String(r.scope || '').split(' ').includes(CAL_SCOPE); // 이미 허용했으면 요청하지 않아도 들어 있다
+        ls('cal', calOk ? '1' : null);
         tokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
         resolve(token);
       },
@@ -177,9 +182,20 @@ async function api(url, { method = 'GET', headers = {}, body, raw = false } = {}
   try { r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + token, ...headers } }); }
   catch { throw Object.assign(new Error('network'), { offline: true }); }
   if (r.status === 401) { token = null; tokenExp = 0; throw Object.assign(new Error('auth'), { auth: true }); }
-  if (!r.ok) throw Object.assign(new Error('drive ' + r.status), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error((url.startsWith(CAL_API) ? 'calendar ' : 'drive ') + r.status), { status: r.status, reason: url.startsWith(CAL_API) ? (await r.json().catch(() => null))?.error?.errors?.[0]?.reason || '' : '' });
   if (raw) return r;
   return r.status === 204 ? null : r.json();
+}
+// ---------- 알림용 Calendar API (v2.8.32) ----------
+export const hasCal = () => calOk;
+export async function grantCal() {
+  await loadGis();
+  await requestToken('', true);
+  return calOk;
+}
+export async function calApi(path, { method = 'GET', body } = {}) {
+  await ensureToken();
+  return api(CAL_API + path, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
 }
 const qs = s => encodeURIComponent(s);
 function multipart(meta, content) {
@@ -391,6 +407,7 @@ export async function syncNow() {
     lastSync = `${n.date} ${n.time}`;
     ls('last', lastSync);
     setStatus('ok');
+    hooks.onSynced(); // 기다리지 않는다. 알림이 실패해도 Drive 동기화와는 상관없다
   } catch (e) {
     if (e.auth) setStatus('needs-auth', e.message);
     else if (e.offline) setStatus('offline');
@@ -416,8 +433,8 @@ export async function signIn() {
 // 로그아웃: 이 기기의 데이터는 그대로 두고 동기화만 멈춘다
 export function signOut() {
   try { if (token) google.accounts.oauth2.revoke(token, () => {}); } catch { /* 무시 */ }
-  token = null; tokenExp = 0;
-  ls('signed', null); ls('seen', null); seen = {};
+  token = null; tokenExp = 0; calOk = false;
+  ls('cal', null); ls('signed', null); ls('seen', null); seen = {};
   setStatus('off');
 }
 export function init(h) {

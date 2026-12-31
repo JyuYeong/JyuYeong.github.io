@@ -1767,3 +1767,8 @@ dialog[data-kind="log"]:not(.dock) .dlg-b{overflow:visible} /* 서식 버튼 줄
 .md table{border-collapse:collapse}
 .md th,.md td{min-width:3em;padding:3px 9px;border:1px solid var(--line2);text-align:left;vertical-align:top;font-size:13px}
 .md th{background:var(--sl-h);font-weight:700}
+
+/* ---------- v2.8.32: 알림 ---------- */
+.alrow{display:flex;gap:10px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px}
+.alrow span:first-child{flex:none;min-width:104px;color:var(--muted);font-variant-numeric:tabular-nums}
+.alrow span:last-child{min-width:0;overflow-wrap:anywhere}

@@ -1,6 +1,7 @@
 // 시작과 사용자 동작 처리
 import * as S from './store.js';
 import * as Sync from './sync.js';
+import { alarmHtml, alarmAct, alarmTime, runAlarm, refreshAlarmDlg } from './alarm.js';
 import * as Vault from './vault.js';
 import { initVaultUi } from './vaultui.js';
 import { st, applyDetailMode, clampPanelW, PANEL_DEFAULT_W, DEFAULT_Q, STATUS_LABEL, loadPrefs, savePrefs, persist, persistLogs, persistSlips, liveTasks, taskById, selTask, onSaved } from './state.js';
@@ -33,6 +34,7 @@ function renderSyncLabel() {
   el.className = 'sync ' + cls;
   el.title = stt.detail || '';
   if (dlgIs('settings') && !dlg.contains(document.activeElement?.closest('input') || null)) setDlgBody(settingsHtml());
+  refreshAlarmDlg();
   if (st.ui.page.kind === 'vault' && !Vault.V.unlocked && !$('#page')?.contains(document.activeElement)) renderList();
 }
 onSaved(() => { renderSyncLabel(); Sync.schedule(); });
@@ -415,6 +417,8 @@ document.addEventListener('click', async e => {
       }
       break;
     }
+    case 'alarm': openDlg('alarm', '알림', alarmHtml()); break;
+    case 'al-on': case 'al-grant': case 'al-test': alarmAct(act); break;
     case 'holidays': openDlg('holidays', '공휴일', holidaysHtml()); break;
     case 'hol-del': S.removeHoliday(doc(), id); persist(); renderList(); renderPanel(); refreshHolDlg('#holForm input[name="date"]'); break;
     case 'set-dmode': st.ui.detailMode = el.dataset.v; savePrefs(); renderPanel(); setDlgBody(settingsHtml(), `[data-act="set-dmode"][data-v="${el.dataset.v}"]`); break;
@@ -544,6 +548,7 @@ dlg.addEventListener('change', e => {
     k.updated_at = now(); persist(); renderTicker(); updateTickerRow(k);
   }
 });
+dlg.addEventListener('change', e => { if (e.target.dataset.al) alarmTime(e.target.dataset.al, e.target.value); });
 dlg.addEventListener('input', e => {
   if (e.target.id === 'lgSearch') { composer.query = e.target.value; refreshSuggest(); return; }
   if (e.target.id === 'lgDate') { refreshDateNote(); return; }
@@ -864,7 +869,7 @@ new ResizeObserver(es => {
     history.replaceState(null, '', location.pathname);
   }
   renderAll();
-  Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, getDocs: () => { pullDocEditor(); return st.docs; }, apply: applyMerged, onStatus: renderSyncLabel });
+  Sync.init({ getCore: () => st.doc, getLogs: () => st.logs, getSlips: () => st.slips, getDocs: () => { pullDocEditor(); return st.docs; }, apply: applyMerged, onStatus: renderSyncLabel, onSynced: () => runAlarm() });
   if (purgedPlans) persistLogs();
   initSlips();
   initGlance();
